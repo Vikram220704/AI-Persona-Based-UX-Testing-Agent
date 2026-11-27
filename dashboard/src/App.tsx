@@ -1,11 +1,21 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { Feed } from './Feed'
 import { Findings } from './Findings'
-import type { Conn, PersonaRun, Run, RunEvent, RunListItem, Step, StepRef } from './types'
+import { ReportView } from './Report'
+import { personaName } from './types'
+import type { Conn, Journey, PersonaRun, Run, RunEvent, RunListItem, Step, StepRef } from './types'
 
 const emptyRun = (): Run => ({
-  runId: '', url: '', personas: [], byPersona: {}, findings: [], latest: null, complete: false, error: null,
+  runId: '', url: '', personas: [], byPersona: {}, findings: [], report: null, latest: null, complete: false, error: null,
 })
+
+function setParam(key: string, value: string | null) {
+  const q = new URLSearchParams(location.search)
+  if (value) q.set(key, value)
+  else q.delete(key)
+  const s = q.toString()
+  window.history.replaceState(null, '', s ? `?${s}` : location.pathname)
+}
 
 const withPersona = (run: Run, id: string, change: (p: PersonaRun) => PersonaRun): Run => ({
   ...run,
@@ -37,6 +47,13 @@ function apply(run: Run, e: RunEvent | null): Run {
       return withPersona(run, e.persona, (p) => ({
         ...p, status: e.completed ? 'completed' : 'abandoned', stepsTaken: e.steps_taken,
       }))
+    case 'report': {
+      let next: Run = { ...run, report: e.report, findings: e.report.findings }
+      for (const [id, p] of Object.entries(e.report.personas)) {
+        next = withPersona(next, id, (pr) => ({ ...pr, status: p.outcome, stepsTaken: p.steps_taken }))
+      }
+      return next
+    }
     case 'run_complete':
       return { ...run, complete: true }
     case 'error':
@@ -60,14 +77,28 @@ export default function App() {
   const [notice, setNotice] = useState<Notice>(null)
   const [history, setHistory] = useState<RunListItem[]>([])
   const [pinned, setPinned] = useState<StepRef | null>(null)
+  const [journey, setJourney] = useState<Journey>('full')
+  const [filter, setFilter] = useState<string | null>(() => new URLSearchParams(location.search).get('findings'))
   const source = useRef<EventSource | null>(null)
 
   useEffect(() => {
     loadHistory()
-    const linked = new URLSearchParams(location.search).get('run')
-    if (linked) watch(linked)
+    const params = new URLSearchParams(location.search)
+    const sample = params.get('sample')
+    const linked = params.get('run')
+    if (import.meta.env.DEV && sample) {
+      import('./dev/sample').then(({ sampleEvents, midpoint }) => {
+        sampleEvents.slice(0, sample === 'mid' ? midpoint : undefined).forEach(dispatch)
+        setConn(sample === 'mid' ? 'live' : 'done')
+      })
+    } else if (linked) watch(linked)
     return () => source.current?.close()
   }, [])
+
+  function filterFindings(persona: string | null) {
+    setFilter(persona)
+    setParam('findings', persona)
+  }
 
   async function loadHistory() {
     try {
@@ -84,7 +115,7 @@ export default function App() {
     setPinned(null)
     setNotice(null)
     setConn('connecting')
-    window.history.replaceState(null, '', runId ? `?run=${encodeURIComponent(runId)}` : location.pathname)
+    setParam('run', runId ?? null)
     const es = new EventSource(runId ? `/api/runs/stream?run_id=${encodeURIComponent(runId)}` : '/api/runs/stream')
     source.current = es
     let received = false
@@ -120,7 +151,7 @@ export default function App() {
       res = await fetch('/api/runs/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mock ? { url, mock: true } : { url }),
+        body: JSON.stringify(mock ? { url, journey, mock: true } : { url, journey }),
       })
     } catch {
       setConn('idle')
@@ -193,6 +224,18 @@ export default function App() {
                 spellCheck={false}
               />
             </label>
+            <label className="flex basis-full flex-col gap-1 text-sm text-bar-muted sm:basis-auto">
+              Journey
+              <select
+                value={journey}
+                onChange={(e) => setJourney(e.target.value as Journey)}
+                disabled={busy}
+                className="field text-base"
+              >
+                <option value="full">Full checkout</option>
+                <option value="short">Short: login to cart</option>
+              </select>
+            </label>
             <button type="submit" className="btn btn-primary flex-1 sm:flex-none" disabled={busy} aria-busy={conn === 'starting'}>
               {conn === 'starting' ? 'Starting…' : 'Start test'}
             </button>
@@ -242,10 +285,14 @@ export default function App() {
           onPin={setPinned}
           onOpenRun={watch}
         />
+        <ReportView run={run} running={busy} />
         <Findings
           findings={run.findings}
+          merged={!!run.report}
           running={busy}
           started={!!run.runId}
+          filter={filter}
+          onFilter={filterFindings}
           canShow={(ref) => !!findStep(ref)}
           onShowStep={showStep}
         />
@@ -260,7 +307,11 @@ function StatusBar({ run, conn }: { run: Run; conn: Conn }) {
     idle: 'No test running.',
     starting: 'Starting the test…',
     connecting: 'Connecting to the test server…',
-    live: run.runId ? `Testing ${run.url} with ${total} persona${total === 1 ? '' : 's'}.` : 'Connected. Waiting for the run to start…',
+    live: run.runId
+      ? `Testing ${run.url} with ${total} persona${total === 1 ? '' : 's'}.${
+          run.latest ? ` Now: ${personaName(run.latest.persona)}, step ${run.latest.step_num}.` : ''
+        }`
+      : 'Connected. Waiting for the run to start…',
     reconnecting: 'Connection dropped. Reconnecting…',
     done: `Finished testing ${run.url}.`,
     closed: run.runId ? `The stream for ${run.url} closed before the run finished.` : 'Not connected.',

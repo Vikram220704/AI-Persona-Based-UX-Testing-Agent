@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Shot } from './Shot'
-import { PERSONAS, personaName } from './types'
-import type { Conn, PersonaRun, Run, RunListItem, Step, StepRef } from './types'
+import { PERSONAS, PERSONA_IDS, personaName, plural } from './types'
+import type { Conn, PersonaRun, PersonaStatus, Run, RunListItem, Step, StepRef } from './types'
 
 interface Props {
   run: Run
@@ -13,40 +13,89 @@ interface Props {
   onOpenRun: (runId: string) => void
 }
 
-const streaming = (c: Conn) => c === 'starting' || c === 'connecting' || c === 'live' || c === 'reconnecting'
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+export const streaming = (c: Conn) => c === 'starting' || c === 'connecting' || c === 'live' || c === 'reconnecting'
 
+// The step viewer doubles as the replay gallery: it follows the live step until the visitor navigates.
 export function Feed(props: Props) {
   const { run, conn, pinned } = props
-  const title = pinned ? 'Selected step' : streaming(conn) || !run.runId ? 'Live view' : 'Last step'
+  const { shown, onPin } = props
+  const title = pinned ? 'Replay' : streaming(conn) || !run.runId ? 'Live view' : 'Replay'
   return (
-    <>
-      <section aria-labelledby="now-h" className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="min-w-0">
-          <h2 id="now-h" className="mb-3 text-lg font-bold">{title}</h2>
-          <NowPanel {...props} />
+    <section aria-labelledby="now-h" className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+        <h2 id="now-h" className="mb-3 text-lg font-bold">{title}</h2>
+        {shown ? <Viewer {...props} shown={shown} /> : <Placeholder {...props} />}
+      </div>
+      {shown && (
+        <div className="min-w-0 lg:col-span-2">
+          <Filmstrip steps={run.byPersona[shown.persona]?.steps ?? []} shown={shown} ended={run.byPersona[shown.persona]} onPin={onPin} />
         </div>
-        <aside aria-labelledby="personas-h" className="min-w-0">
-          <h2 id="personas-h" className="mb-3 text-lg font-bold">Personas</h2>
-          <Roster run={run} conn={conn} />
-        </aside>
-      </section>
-      <section aria-labelledby="strips-h">
-        <h2 id="strips-h" className="mb-3 text-lg font-bold">Steps by persona</h2>
-        <Strips {...props} />
-      </section>
-    </>
+      )}
+      <aside aria-labelledby="personas-h" className="min-w-0 lg:col-start-2 lg:row-start-1">
+        <h2 id="personas-h" className="mb-3 text-lg font-bold">Personas</h2>
+        <Roster run={run} conn={conn} />
+      </aside>
+    </section>
   )
 }
 
-function NowPanel({ run, conn, history, shown, pinned, onPin, onOpenRun }: Props) {
-  if (shown) {
-    const live = !pinned && conn === 'live'
-    const label = `${personaName(shown.persona)}, step ${shown.step_num}`
-    return (
+function Viewer({ run, conn, shown, pinned, onPin }: Props & { shown: Step }) {
+  const steps = run.byPersona[shown.persona]?.steps ?? []
+  const index = steps.findIndex((s) => s.step_num === shown.step_num)
+  const live = !pinned && conn === 'live'
+  const label = `${personaName(shown.persona)}, step ${shown.step_num}`
+  const long = shown.thought.length > 220
+
+  const go = (delta: number) => {
+    const next = steps[index + delta]
+    if (next) onPin({ persona: next.persona, step_num: next.step_num })
+  }
+  const choose = (id: string) => {
+    const first = run.byPersona[id]?.steps[0]
+    if (streaming(conn) && run.latest?.persona === id) onPin(null)
+    else if (first) onPin({ persona: id, step_num: first.step_num })
+  }
+
+  const goRef = useRef(go)
+  goRef.current = go
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+      if (e.altKey || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]')) return
+      const t = e.target as HTMLElement
+      if (t.closest('input, select, textarea, [contenteditable="true"]')) return
+      e.preventDefault()
+      goRef.current(e.key === 'ArrowLeft' ? -1 : 1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div role="group" aria-label="Persona to replay" className="flex flex-wrap gap-2">
+        {run.personas.map((id) => {
+          const count = run.byPersona[id]?.steps.length ?? 0
+          const on = id === shown.persona
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={on}
+              disabled={count === 0}
+              onClick={() => choose(id)}
+              className={`seg ${on ? 'seg-on' : ''}`}
+            >
+              {personaName(id)}
+              <span className="num seg-count">{count === 0 ? 'no steps yet' : plural(count, 'step')}</span>
+            </button>
+          )
+        })}
+      </div>
+
       <article
-        id="now"
         key={`${shown.persona}-${shown.step_num}`}
+        aria-live={live ? 'polite' : 'off'}
         className={`enter grid items-start gap-4 ${shown.screenshot ? 'md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}`}
       >
         {shown.screenshot && (
@@ -57,10 +106,16 @@ function NowPanel({ run, conn, history, shown, pinned, onPin, onOpenRun }: Props
         <div className="flex min-w-0 flex-col gap-3">
           <p className="flex flex-wrap items-baseline gap-x-3 text-sm text-ink-2">
             <span className="font-bold text-ink">{personaName(shown.persona)}</span>
-            <span className="num">Step {shown.step_num}</span>
+            <span className="num">
+              Step {shown.step_num} of {steps.length}
+            </span>
             {live && <span className="font-bold text-accent">Live</span>}
           </p>
-          <blockquote className={`caption max-w-[40rem] px-4 py-3 ${shown.screenshot ? 'text-xl' : 'px-5 py-4 text-2xl'}`}>
+          <blockquote
+            className={`caption max-w-[40rem] ${
+              !shown.screenshot ? 'px-5 py-4 text-2xl' : long ? 'px-4 py-3 text-lg' : 'px-4 py-3 text-xl'
+            }`}
+          >
             <p>“{shown.thought}”</p>
           </blockquote>
           {!shown.screenshot && <p className="text-sm text-muted">No screenshot was taken at this step.</p>}
@@ -68,16 +123,80 @@ function NowPanel({ run, conn, history, shown, pinned, onPin, onOpenRun }: Props
             <span className="text-muted">Action </span>
             <code className="break-words">{shown.action}</code>
           </p>
-          {pinned && (
-            <button type="button" className="btn btn-line self-start" onClick={() => onPin(null)}>
-              {streaming(conn) ? 'Back to live' : 'Back to last step'}
-            </button>
-          )}
         </div>
       </article>
-    )
-  }
 
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn btn-line" disabled={index <= 0} onClick={() => go(-1)}>
+          Previous
+        </button>
+        <button type="button" className="btn btn-line" disabled={index >= steps.length - 1} onClick={() => go(1)}>
+          Next
+        </button>
+        {pinned && streaming(conn) && (
+          <button type="button" className="btn-text" onClick={() => onPin(null)}>
+            Back to live
+          </button>
+        )}
+        <p className="ml-auto hidden text-sm text-muted md:block">
+          <kbd>Left</kbd> and <kbd>Right</kbd> arrow keys step through
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function Filmstrip({ steps, shown, ended, onPin }: {
+  steps: Step[]
+  shown: Step
+  ended?: PersonaRun
+  onPin: (ref: StepRef) => void
+}) {
+  const list = useRef<HTMLOListElement>(null)
+  const done = ended && ended.status !== 'running' && ended.status !== 'waiting'
+
+  useEffect(() => {
+    const el = list.current
+    const item = el?.querySelector<HTMLElement>('[aria-current="step"]')
+    if (!el || !item) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollTo({ left: item.offsetLeft - (el.clientWidth - item.clientWidth) / 2, behavior: reduce ? 'auto' : 'smooth' })
+  }, [shown.persona, shown.step_num, steps.length])
+
+  return (
+    <ol ref={list} className="strip relative flex gap-2 overflow-x-auto pb-2" aria-label={`${personaName(shown.persona)} steps`}>
+      {steps.map((s) => {
+        const on = s.step_num === shown.step_num
+        return (
+          <li key={s.step_num} className="enter flex w-44 shrink-0">
+            <button
+              type="button"
+              aria-current={on ? 'step' : undefined}
+              aria-label={`Step ${s.step_num}: ${s.action}`}
+              onClick={() => onPin({ persona: s.persona, step_num: s.step_num })}
+              className={`tile flex w-full flex-col border-2 bg-paper text-left ${on ? 'border-accent' : 'border-ink'}`}
+            >
+              <Shot src={s.screenshot} alt="" />
+              <span className="flex-1 border-y-2 border-ink bg-caption px-2 py-1.5 text-sm">“{snippet(s.thought)}”</span>
+              <span className="num px-2 py-1.5 text-xs font-bold">Step {s.step_num}</span>
+            </button>
+          </li>
+        )
+      })}
+      {done && ended && (
+        <li className="enter flex w-36 shrink-0 flex-col justify-center gap-1 bg-paper-2 p-3 text-sm">
+          <Outcome status={ended.status} />
+          <span className="num text-muted">
+            {ended.status === 'completed' ? 'in ' : 'at step '}
+            {ended.status === 'completed' ? plural(ended.stepsTaken ?? steps.length, 'step') : (ended.stepsTaken ?? steps.length)}
+          </span>
+        </li>
+      )}
+    </ol>
+  )
+}
+
+function Placeholder({ run, conn, history, onOpenRun }: Props) {
   if (streaming(conn)) {
     return (
       <div className="grid items-start gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" aria-busy="true">
@@ -98,7 +217,7 @@ function NowPanel({ run, conn, history, shown, pinned, onPin, onOpenRun }: Props
   const recent = [...history].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 5)
   return (
     <div className="flex flex-col gap-5 bg-paper-2 p-6">
-      <p className="max-w-[60ch] text-lg">
+      <p className="max-w-[52ch] text-lg">
         Start a test to watch each persona shop the site and think aloud at every step. Replay the demo run if no
         Gemini key is set up.
       </p>
@@ -132,13 +251,13 @@ function Roster({ run, conn }: { run: Run; conn: Conn }) {
   return (
     <div className="flex flex-col gap-3">
       <ul className="divide-y divide-rule border-2 border-ink bg-paper">
-        {Object.entries(PERSONAS).map(([id, info]) => (
+        {PERSONA_IDS.map((id) => (
           <li key={id} className="flex flex-col gap-1 p-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <span className="font-bold">{info.name}</span>
+              <span className="font-bold">{PERSONAS[id].name}</span>
               <PersonaState pr={run.runId ? run.byPersona[id] : undefined} started={!!run.runId} conn={conn} />
             </div>
-            <p className="text-sm text-muted">{info.trait}</p>
+            <p className="text-sm text-muted">{PERSONAS[id].trait}</p>
           </li>
         ))}
       </ul>
@@ -158,114 +277,39 @@ function PersonaState({ pr, started, conn }: { pr?: PersonaRun; started: boolean
   const last = pr?.stepsTaken ?? pr?.steps.at(-1)?.step_num ?? 0
   if (!started) return <span className="text-sm text-muted">Ready</span>
   if (!pr) return <span className="text-sm text-muted">Not in this run</span>
-  switch (pr.status) {
-    case 'waiting':
-      return <span className="text-sm text-muted">{streaming(conn) ? 'Waiting' : 'Did not run'}</span>
-    case 'running':
-      return streaming(conn) ? (
-        <span className="num text-sm font-bold text-accent">Testing now, step {last}</span>
-      ) : (
-        <span className="num text-sm text-muted">Stopped at step {last}</span>
-      )
-    case 'completed':
-      return (
-        <span className="num inline-flex items-center gap-1 text-sm font-bold text-success">
-          <Check /> Completed in {plural(last, 'step')}
-        </span>
-      )
-    case 'abandoned':
-      return (
-        <span className="num inline-flex items-center gap-1 text-sm font-bold text-error">
-          <Cross /> Abandoned at step {last}
-        </span>
-      )
-  }
-}
-
-function Strips({ run, shown, pinned, onPin }: Props) {
-  if (!run.runId) {
-    return <p className="text-muted">Each persona’s steps line up here as panels, in order, while the run goes.</p>
+  if (pr.status === 'waiting') return <span className="text-sm text-muted">{streaming(conn) ? 'Waiting' : 'Did not run'}</span>
+  if (pr.status === 'running') {
+    return streaming(conn) ? (
+      <span className="num text-sm font-bold text-accent">Testing now, step {last}</span>
+    ) : (
+      <span className="num text-sm text-muted">Stopped at step {last}</span>
+    )
   }
   return (
-    <div className="flex flex-col gap-6">
-      {run.personas.map((id) => (
-        <PersonaStrip key={id} id={id} pr={run.byPersona[id]} shown={shown} follow={!pinned} onPin={onPin} />
-      ))}
-    </div>
+    <span className="num inline-flex flex-wrap items-center gap-x-1 text-sm">
+      <Outcome status={pr.status} />
+      <span className="font-bold">{pr.status === 'completed' ? `in ${plural(last, 'step')}` : `at step ${last}`}</span>
+    </span>
   )
 }
 
-function PersonaStrip({ id, pr, shown, follow, onPin }: {
-  id: string
-  pr: PersonaRun
-  shown: Step | null
-  follow: boolean
-  onPin: (ref: StepRef) => void
-}) {
-  const list = useRef<HTMLOListElement>(null)
-  const count = pr.steps.length
-  const ended = pr.status === 'completed' || pr.status === 'abandoned'
-  const last = pr.stepsTaken ?? pr.steps.at(-1)?.step_num ?? 0
+const OUTCOME_WORD: Record<string, string> = {
+  completed: 'Completed', abandoned: 'Abandoned', timeout: 'Timed out', error: 'Errored',
+}
 
-  useEffect(() => {
-    const el = list.current
-    if (!el || !follow) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    el.scrollTo({ left: el.scrollWidth, behavior: reduce ? 'auto' : 'smooth' })
-  }, [count, ended, follow])
-
+export function Outcome({ status }: { status: PersonaStatus }) {
+  const ok = status === 'completed'
   return (
-    <div>
-      <h3 className="mb-2 flex flex-wrap items-baseline gap-x-3 text-base font-bold">
-        {personaName(id)}
-        <span className="num text-sm font-normal text-muted">{count > 0 ? plural(count, 'step') : ''}</span>
-      </h3>
-      {count === 0 ? (
-        <p className="text-sm text-muted">{pr.status === 'waiting' ? 'Waiting for its turn.' : 'Starting…'}</p>
-      ) : (
-        <ol ref={list} className="strip flex gap-2 overflow-x-auto pb-2" aria-label={`${personaName(id)} steps`}>
-          {pr.steps.map((s) => {
-            const on = shown?.persona === id && shown.step_num === s.step_num
-            return (
-              <li key={s.step_num} className="enter flex w-52 shrink-0">
-                <button
-                  type="button"
-                  aria-pressed={on}
-                  aria-label={`Step ${s.step_num}: ${s.thought}`}
-                  onClick={() => onPin({ persona: id, step_num: s.step_num })}
-                  className={`tile flex w-full flex-col border-2 bg-paper text-left ${on ? 'border-accent' : 'border-ink'}`}
-                >
-                  <Shot src={s.screenshot} alt="" />
-                  <span className="line-clamp-4 border-y-2 border-ink bg-caption px-2 py-1.5 text-sm">
-                    “{s.thought}”
-                  </span>
-                  <span className="mt-auto flex min-w-0 gap-2 px-2 py-1.5 text-xs text-muted">
-                    <span className="num shrink-0 font-bold text-ink">Step {s.step_num}</span>
-                    <code className="truncate">{s.action}</code>
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-          {ended && (
-            <li className="enter flex w-40 shrink-0 flex-col justify-center gap-1 bg-paper-2 p-3 text-sm">
-              {pr.status === 'completed' ? (
-                <>
-                  <span className="inline-flex items-center gap-1 font-bold text-success"><Check /> Completed</span>
-                  <span className="num text-muted">in {plural(last, 'step')}</span>
-                </>
-              ) : (
-                <>
-                  <span className="inline-flex items-center gap-1 font-bold text-error"><Cross /> Abandoned</span>
-                  <span className="num text-muted">at step {last}</span>
-                </>
-              )}
-            </li>
-          )}
-        </ol>
-      )}
-    </div>
+    <span className={`inline-flex items-center gap-1 font-bold ${ok ? 'text-success' : 'text-error'}`}>
+      {ok ? <Check /> : <Cross />} {OUTCOME_WORD[status] ?? status}
+    </span>
   )
+}
+
+function snippet(s: string, max = 80) {
+  if (s.length <= max) return s
+  const cut = s.lastIndexOf(' ', max)
+  return `${s.slice(0, cut > max / 2 ? cut : max).trimEnd()}…`
 }
 
 function formatDate(s: string) {

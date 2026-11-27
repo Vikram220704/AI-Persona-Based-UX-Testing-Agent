@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Shot } from './Shot'
-import { SEVERITIES, personaName } from './types'
+import { PERSONA_IDS, SEVERITIES, findingPersonas, personaName, personaShort } from './types'
 import type { Finding, Severity, StepRef } from './types'
 
 const SEVERITY_STYLE: Record<Severity, string> = {
@@ -12,37 +12,81 @@ const SEVERITY_STYLE: Record<Severity, string> = {
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function Findings({ findings, running, started, canShow, onShowStep }: {
+export const SeverityTag = ({ severity }: { severity: Severity }) => (
+  <span className={`inline-block rounded-sm px-2 text-sm font-bold whitespace-nowrap ${SEVERITY_STYLE[severity]}`}>
+    {sentence(severity)}
+  </span>
+)
+
+export const PersonaTags = ({ ids }: { ids: string[] }) => (
+  <span className="flex flex-wrap gap-1">
+    {ids.map((id) => (
+      <span key={id} className="rounded-sm border border-ink-2 px-1.5 text-sm whitespace-nowrap">
+        {personaShort(id)}
+      </span>
+    ))}
+  </span>
+)
+
+export function Findings({ findings, merged, running, started, filter, onFilter, canShow, onShowStep }: {
   findings: Finding[]
+  merged: boolean
   running: boolean
   started: boolean
+  filter: string | null
+  onFilter: (persona: string | null) => void
   canShow: (ref: StepRef) => boolean
   onShowStep: (ref: StepRef) => void
 }) {
   const [open, setOpen] = useState<string | null>(null)
-  const sorted = [...findings].sort(
-    (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.step - b.step,
-  )
-  const counts = SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length] as const).filter(
+  const visible = findings
+    .filter((f) => !filter || findingPersonas(f).includes(filter))
+    .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.step - b.step)
+  const counts = SEVERITIES.map((s) => [s, visible.filter((f) => f.severity === s).length] as const).filter(
     ([, n]) => n > 0,
   )
+  const filters: [string | null, string, number][] = [
+    [null, 'All', findings.length],
+    ...PERSONA_IDS.map((id) => [id, personaShort(id), findings.filter((f) => findingPersonas(f).includes(id)).length] as [string, string, number]),
+  ]
 
   return (
     <section aria-labelledby="findings-h">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="findings-h" className="text-lg font-bold">Findings</h2>
+        <h2 id="findings-h" className="text-lg font-bold">
+          Findings{merged && <span className="ml-3 text-sm font-normal text-muted">merged across personas</span>}
+        </h2>
         {counts.length > 0 && (
           <p className="num text-sm text-ink-2">{counts.map(([s, n]) => `${n} ${s}`).join(', ')}</p>
         )}
       </div>
 
-      {sorted.length === 0 ? (
+      {findings.length > 0 && (
+        <div role="group" aria-label="Filter findings by persona" className="mb-3 flex flex-wrap gap-2">
+          {filters.map(([id, label, n]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={filter === id}
+              onClick={() => onFilter(id)}
+              className={`seg ${filter === id ? 'seg-on' : ''}`}
+            >
+              {label}
+              <span className="num seg-count">{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {visible.length === 0 ? (
         <p className="bg-paper-2 p-6 text-muted">
-          {!started
-            ? 'Friction the personas hit shows up here, worst first, with the screenshot of where it happened.'
-            : running
-              ? 'No findings yet. They appear here the moment a persona hits friction.'
-              : 'This run reported no findings.'}
+          {filter && findings.length > 0
+            ? `The ${personaName(filter).toLowerCase()} reported no findings.`
+            : !started
+              ? 'Friction the personas hit shows up here, worst first, with the screenshot of where it happened.'
+              : running
+                ? 'No findings yet. They appear here the moment a persona hits friction.'
+                : 'This run reported no findings.'}
         </p>
       ) : (
         <div className="overflow-x-auto border-2 border-ink bg-paper">
@@ -51,22 +95,21 @@ export function Findings({ findings, running, started, canShow, onShowStep }: {
               <tr>
                 <th scope="col" className="w-28 px-3 py-2 font-bold">Severity</th>
                 <th scope="col" className="px-3 py-2 font-bold">Issue</th>
-                <th scope="col" className="hidden px-3 py-2 font-bold md:table-cell">Persona</th>
+                <th scope="col" className="hidden px-3 py-2 font-bold md:table-cell">Found by</th>
                 <th scope="col" className="hidden px-3 py-2 font-bold md:table-cell">Category</th>
                 <th scope="col" className="hidden px-3 py-2 text-right font-bold sm:table-cell">Step</th>
               </tr>
             </thead>
             <tbody>
-              {sorted.map((f) => {
+              {visible.map((f) => {
                 const expanded = open === f.id
                 const detailId = `finding-${f.id}`
+                const who = findingPersonas(f)
                 return (
                   <Fragment key={f.id}>
                     <tr className="border-t border-rule align-top">
                       <td className="px-3 py-2">
-                        <span className={`inline-block rounded-sm px-2 text-sm font-bold ${SEVERITY_STYLE[f.severity]}`}>
-                          {sentence(f.severity)}
-                        </span>
+                        <SeverityTag severity={f.severity} />
                       </td>
                       <td className="px-3 py-1">
                         <button
@@ -79,11 +122,13 @@ export function Findings({ findings, running, started, canShow, onShowStep }: {
                           <Chevron open={expanded} />
                           <span>{f.issue}</span>
                         </button>
-                        <span className="block pb-1 pl-6 text-sm text-muted md:hidden">
-                          {personaName(f.persona)}, {f.category}
+                        <span className="flex flex-wrap items-center gap-2 pb-2 pl-6 text-sm text-muted md:hidden">
+                          <PersonaTags ids={who} /> {f.category}
                         </span>
                       </td>
-                      <td className="hidden whitespace-nowrap px-3 py-2 text-sm md:table-cell">{personaName(f.persona)}</td>
+                      <td className="hidden px-3 py-2 md:table-cell">
+                        <PersonaTags ids={who} />
+                      </td>
                       <td className="hidden px-3 py-2 text-sm md:table-cell">{sentence(f.category)}</td>
                       <td className="num hidden px-3 py-2 text-right text-sm sm:table-cell">{f.step}</td>
                     </tr>
@@ -98,8 +143,10 @@ export function Findings({ findings, running, started, canShow, onShowStep }: {
                             )}
                             <div className="flex flex-col items-start gap-3">
                               <p className="num text-sm text-ink-2">
-                                Found by the {personaName(f.persona).toLowerCase()} at step {f.step}. Category:{' '}
-                                {f.category}.
+                                {who.length > 1
+                                  ? `Found by ${who.length} personas: ${who.map((p) => personaName(p).toLowerCase()).join(', ')}.`
+                                  : `Found by the ${personaName(f.persona).toLowerCase()} at step ${f.step}.`}{' '}
+                                Category: {f.category}.
                               </p>
                               {canShow({ persona: f.persona, step_num: f.step }) && (
                                 <button
@@ -107,7 +154,7 @@ export function Findings({ findings, running, started, canShow, onShowStep }: {
                                   className="btn btn-line"
                                   onClick={() => onShowStep({ persona: f.persona, step_num: f.step })}
                                 >
-                                  Show step {f.step}
+                                  Replay step {f.step}
                                 </button>
                               )}
                             </div>

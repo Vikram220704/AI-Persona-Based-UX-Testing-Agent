@@ -21,7 +21,7 @@
 | Target app | Sauce Demo (saucedemo.com) — no custom demo app |
 | Browser automation | browser-use package (Playwright under hood) |
 | Orchestration | LangGraph — sequential graph, one agent per persona |
-| LLM | Gemini 2.5 Flash (upgrade to Pro if quality insufficient) |
+| LLM | Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`, free tier 15 RPM / 500 RPD). Full Flash models are 5 RPM / 20 RPD free — too few for a 3-persona run; switch back to Flash if billing is enabled |
 | Personas | First-time user, low-vision user, impatient power user |
 | Journey | Full login → browse → add to cart → checkout |
 | Persona strategy | System prompt + behavioral rules (B). Upgrade to code constraints (C) if B insufficient |
@@ -362,7 +362,7 @@ runs/
 |---|---|
 | Target app | Sauce Demo (saucedemo.com) |
 | Browser automation | browser-use v1.0 (Playwright) |
-| LLM | Gemini 2.5 Flash (google-generativeai) |
+| LLM | Gemini 3.5 Flash-Lite (via browser-use `ChatGoogle`) |
 | Orchestration | LangGraph (sequential graph) |
 | Backend | FastAPI (Python) |
 | Live updates | Server-Sent Events (SSE) |
