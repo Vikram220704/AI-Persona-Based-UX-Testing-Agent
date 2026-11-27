@@ -1,5 +1,54 @@
 # AI Persona-Based UX Testing Agent — Design Plan
 
+## Status (Nov 27, 22:40)
+
+| Phase | State | Evidence |
+|---|---|---|
+| 0 Foundation | Done | browser-use smoke test, FastAPI SSE, React + Tailwind skeleton |
+| 1 Core loop | Done | First-time persona completed Sauce Demo checkout live (run `run_20261127_202214`) |
+| 2 All personas + findings | Done (review workflow deferred) | 3 personas, LangGraph chain, findings extraction, merge + synthesis, gallery, filters, report view |
+| 3 Integration + polish | Done except tester-driven prompt tuning | Cached real run in `demo_cache/saucedemo/` replays as "Replay demo run"; short journey works; impeccable audit fixed (11 findings); hallmark sloplint clean |
+| 4 Demo prep | Partly done | Tester pass done (QA bugs below, not fixed yet); short live run passed 3/3 in a row (37-121 s); presentation work (script, slides, recording) deferred |
+
+**Run it** (repo root): `.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000` and `cd dashboard; npm run dev` → http://localhost:5173. Real run without the server: `.\.venv\Scripts\python.exe -m agent.run https://www.saucedemo.com` (`--short` for the 3-step journey). Contract check: `.\.venv\Scripts\python.exe -m backend.check_api`. Cache a run as the demo: `.\.venv\Scripts\python.exe -m backend.cache_demo <run_id>`. Needs `GOOGLE_API_KEY` in `.env`.
+
+**Current cached demo** (`run_20261127_222406`, 148 s): first-time completed in 6 steps, 0 findings; low-vision completed in 7 steps (no visible focus ring, 14px text, icon-only cart); power user completed in 5 steps (no autofill, separate cart page, redundant overview). No consensus item, so the "3/3 personas" moment does not show yet.
+
+### Changed during the build
+- **LLM**: Flash-Lite, not Flash (free-tier quota; see Decisions). Browsing on `gemini-3.5-flash-lite`, findings extraction + report on `gemini-3.1-flash-lite` (separate 500/day quota). A full 3-persona run is ~25-50 requests.
+- **browser-use 1.0 is REPL-based**: the model writes Python cells. Thoughts are captured by a `think()` helper called inside each cell (one request per step); per-step callbacks no longer exist.
+- **Helpers given to every persona** (`agent/repl_helpers.py`): `click`/`type_into` by visible label, `a11y_scan()` (text size, contrast, unnamed controls), `tab_through()` (focus order and visibility). Low-vision findings are measured, not guessed.
+- **Headless browser always**: visible Chrome dropped clicks on a 125%-scaled display.
+- **Screenshots**: the persona calls `screenshot()` at key moments; files are copied to `runs/<id>/screenshots/<persona>_stepN.jpg`.
+- **Demo fallback is committed**: `runs/` is gitignored, so the cached run lives in `demo_cache/saucedemo/`; `POST /api/runs/start {mock: true}` replays it as `run_mock`.
+
+### Open QA bugs (tester pass, most severe first)
+| ID | Sev | Area | Bug | Fix |
+|---|---|---|---|---|
+| QA-01 | high | low-vision | Says it tabs but clicks; misses that the cart link (`<a role="button">`, no href/tabindex) is unreachable by keyboard, so keyboard users cannot check out. Also misses #ededed input borders (~1.2:1), 14px order total, 13.3px sort dropdown | Drive the journey with Tab/Enter; auto-finding when a needed control is never reached; non-text contrast in `a11y_scan` |
+| QA-02 | high | pipeline | Each step's screenshot is taken after its action, so images show the next page | Pair the thought with the screenshot seen when thinking |
+| QA-03 | high | first-time | Bundles actions, never hesitates, 0 findings; misses no add-to-cart confirmation and `carry.allTheThings()` jargon | One action per step, read the page first, check for confirmation |
+| QA-04 | high | report | No consensus in cache; narrative vague and overstated; bland quotes | Narrative cites concrete findings and real outcomes; re-cache after QA-01/03 |
+| QA-05 | medium | dashboard | 16:9 screenshots cropped in a 16:10 frame (cart icon, menu, titles cut off) | 16:9 frame or `object-contain` in `Shot.tsx` |
+| QA-06 | medium | low-vision | Findings tagged step 1 with the login screenshot though evidence came later | Tag the step where evidence was gathered |
+| QA-07 | medium | power user | Findings are raw in-character quotes; "address details" is wrong; severity/category inconsistent; never looks for shortcuts | Neutral rewrite in extraction; fixed severity rubric |
+| QA-08 | medium | dashboard | No way back to Earlier runs after opening one | "New test / All runs" control |
+| QA-09 | medium | dashboard + api | Earlier-runs rows look identical; demo copy duplicates its source run | Show journey, persona count, Demo badge |
+| QA-10 | medium | api | Any URL scheme accepted (`javascript:`, `file:`) | Server-side http/https check → 422 |
+| QA-11 | medium | data | Old runs with automation-failure findings still open via `?run=` | Archive pre-22:24 runs |
+| QA-12 | low | dashboard | A 500 says "Can't reach the test server" | Show the server error detail |
+| QA-13 | low | dashboard | Focus drops to `<body>` after Start/Replay | Move focus to the status line |
+| QA-14 | low | dashboard | "Testing now, step 0" before the first step | Show "Starting…" |
+| QA-15 | low | dashboard | "merged across personas" shown when nothing merged | Show only if a finding has >1 persona |
+| QA-16 | low | power user | Counted 3 unnecessary steps but didn't abandon | Enforce the >2 rule in code |
+
+Also open: replay pacing (~2 s per step would leave room to narrate), runs orphaned by a server restart stay `running`.
+
+### Deferred (not built)
+UX Lead Review Workflow, Friction Detection Strategy (F1-F6 codes), Before/After Comparison, demo script, slides, backup screen recording. An architecture diagram exists, uncommitted, in `docs/architecture.svg`.
+
+---
+
 ## Judging Criteria (actual rubric)
 
 | Criterion | Weight |
@@ -19,7 +68,7 @@
 |---|---|
 | Team size | 2 devs + 2 testers |
 | Target app | Sauce Demo (saucedemo.com) — no custom demo app |
-| Browser automation | browser-use package (Playwright under hood) |
+| Browser automation | browser-use 1.0 (REPL-based agent), local headless Chromium |
 | Orchestration | LangGraph — sequential graph, one agent per persona |
 | LLM | Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`, free tier 15 RPM / 500 RPD). Full Flash models are 5 RPM / 20 RPD free — too few for a 3-persona run; switch back to Flash if billing is enabled |
 | Personas | First-time user, low-vision user, impatient power user |
@@ -28,14 +77,15 @@
 | Dashboard | React (Vite + Tailwind) + FastAPI backend |
 | Live updates | SSE (Server-Sent Events) from FastAPI |
 | Dashboard design tool | impeccable (critique/audit/polish) |
-| Data storage | Folder-based: `runs/<run_id>/` with JSON + screenshots |
-| Findings schema | Minimal: `{step, screenshot, issue, severity, persona}` — extend if needed |
+| Data storage | Folder-based: `runs/<run_id>/` with JSON + screenshots (gitignored); cached demo run committed in `demo_cache/saucedemo/` |
+| Findings schema | `{step, screenshot, issue, severity, persona, suggested_fix}` — extend if needed |
 | Report aggregation | Code-merge + LLM synthesis |
+| UX lead review | Deferred. Planned: taste/impeccable/hallmark as AI design reviewers + human accept/reject UI in dashboard |
 | Dashboard layout | Single page: live progress + findings table + screenshot gallery |
 | Entry point | URL input + "Start Test" button (Sauce Demo as default value) |
 | Stuck detection | Max 30 steps + 5 min timeout per persona. "Abandoned" = valid finding |
 | Screenshot strategy | Key moments only (page loads, form submissions, errors, completion) |
-| taste/impeccable/hallmark | Dashboard design only — not part of agent pipeline |
+| taste/impeccable/hallmark | Used for dashboard design (impeccable audit/polish/harden, hallmark sloplint). Role (2), AI-powered UX lead review of findings, is deferred |
 
 ---
 
@@ -165,7 +215,10 @@ Agent output format must match dashboard expectations. Dev 1 and Dev 2 must agre
   "issue": "Checkout button has 2.1:1 contrast ratio, fails WCAG AA",
   "severity": "high",
   "persona": "low-vision",
-  "category": "accessibility"
+  "category": "accessibility",
+  "suggested_fix": "Increase button contrast to 4.5:1 minimum. Use #1a1a1a text on #ffffff background.",
+  "review_status": "pending",
+  "reviewer_notes": ""
 }
 ```
 
@@ -185,6 +238,74 @@ runs/
       low-vision_step1.png
       ...
 ```
+
+---
+
+## UX Lead Review Workflow (taste / impeccable / hallmark) — deferred, not built
+
+Three-layer review process:
+
+### Layer 1: AI Agent Findings (automated)
+Agent produces raw findings with `suggested_fix` from persona journeys. These are unvalidated.
+
+### Layer 2: AI Design Review (automated — taste/impeccable/hallmark)
+After agent run completes, run design tools against target app pages where findings were detected:
+- **impeccable** `audit` — validates accessibility findings (contrast, labels, keyboard nav). Confirms or disputes agent's accessibility claims with deterministic rules (62-rule slop detector, no LLM).
+- **impeccable** `critique` — reviews page design quality at friction points. Adds design-perspective findings agent may have missed.
+- **hallmark** `sloplint` — checks if UI patterns are standard or confusing. Validates "confusing labels" type findings.
+- **taste** — validates visual quality of pages where friction was detected. Adds professional design assessment.
+
+Each tool's output attached to relevant findings as `design_review` field. Findings validated by design tools get boosted severity. Contradicted findings get flagged for human review.
+
+### Layer 3: Human UX Lead Review (dashboard UI)
+Dashboard shows findings with AI review annotations. UX lead can:
+- **Accept** — finding is real, goes into final report
+- **Reject** — false positive, removed from report
+- **Needs Info** — requires more context
+- Add reviewer notes
+
+### API Endpoints for Review
+```
+PUT /api/findings/<id>/review   — {status: "accepted"|"rejected"|"needs_info", notes: "..."}
+GET /api/findings?status=pending — list unreviewed findings
+```
+
+### Why This Architecture
+Brief requires "UX lead review and acceptance of findings." Pure human review is slow and subjective. AI design tools provide first-pass validation — human reviewer sees pre-triaged findings with design tool evidence. Faster, more credible, impressive for judges (AI-assisted review, not just AI-generated findings).
+
+---
+
+## Friction Detection Strategy — deferred, not built
+
+Agent detects friction implicitly through persona behavior (confusion, hesitation, abandonment). To make this explicit and reportable:
+
+### Friction Categories
+| Code | Type | Detection Method |
+|---|---|---|
+| F1 | Dead end | Persona has no actionable next step |
+| F2 | Confusing label | Persona expresses uncertainty about element meaning |
+| F3 | Too many steps | Power user flags redundant steps |
+| F4 | Unclear error | Persona encounters error with no clear resolution |
+| F5 | Abandonment | Persona exceeds confusion threshold and quits |
+| F6 | Missing feedback | Action produces no visible response |
+
+Each friction event tagged in step log with category code. Report aggregates friction by type across personas.
+
+---
+
+## Before/After Comparison (Bonus — if time permits)
+
+### How it works
+1. Run agent on target URL (v1) — produces `run_v1/`
+2. User provides second URL (v2 — fixed version)
+3. Run agent on v2 — produces `run_v2/`
+4. Compare node: diff findings, completion rates, step counts
+
+### Dashboard view
+Side-by-side KPIs: v1 vs v2 completion rate, step count, finding count. Findings diff: resolved, new, persistent.
+
+### Why bonus, not core
+Requires two versions of target app. Sauce Demo has one version. Would need custom demo app for v2 — contradicts "no custom demo app" decision. Include if team builds a modified Sauce Demo fork, otherwise skip.
 
 ---
 
@@ -284,15 +405,25 @@ runs/
 | Report node: code-merge + LLM synthesis across personas | P0 | `report.json` |
 | Save complete run to `runs/<run_id>/` | P0 | Persistent results |
 
-**Dev 2 — Dashboard data integration**:
+**Dev 1 — UX lead review layer (after personas done)**:
+| Task | Priority | Output |
+|---|---|---|
+| Run impeccable `audit` on pages where findings detected | P0 | Design validation |
+| Attach design tool results to findings as `design_review` | P0 | Enriched findings |
+| `PUT /api/findings/<id>/review` endpoint | P0 | Review API |
+
+**Dev 2 — Dashboard data integration + review UI**:
 | Task | Priority | Output |
 |---|---|---|
 | Connect to real FastAPI SSE (swap mock) | P0 | Live data flowing |
 | Screenshot gallery: per-persona step-by-step replay | P0 | Visual replay |
+| Accept/Reject/Needs Info buttons per finding | P0 | Reviewer workflow |
+| Reviewer notes text field per finding | P0 | Human input |
+| Design review badge on findings (validated by impeccable/taste) | P1 | AI review visibility |
 | Persona tabs/filters on findings table | P1 | Filter by persona |
 | Severity color coding (critical=red, high=orange, medium=yellow, low=blue) | P1 | Visual hierarchy |
 
-**Gate: 3 personas produce different findings. Dashboard shows real run data with screenshots.**
+**Gate: 3 personas produce different findings. Dashboard shows real run data with screenshots. Review workflow works (deferred).**
 
 ---
 
@@ -333,7 +464,7 @@ runs/
 |---|---|
 | Custom demo app | Sauce Demo already exists, zero setup time |
 | Planted bugs | Sauce Demo has real UX quirks — finding real issues is more impressive |
-| Before/after comparison | Requires 2 target apps. Bonus if time. |
+| Before/after comparison | Requires 2 target app versions. Bonus if team forks Sauce Demo with fixes. |
 | Journey abandonment heatmap | Bonus. Single-page dashboard first. |
 | Jira export | Bonus. CSV at most. |
 | Multiple journeys | One journey done well > two half-broken |
