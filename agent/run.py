@@ -143,7 +143,6 @@ def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path
     # think() carries the thought inside its cell, so one step costs one model request
     shutil.copy(Path(__file__).with_name("repl_helpers.py"), state / "agent-workspace" / "agent_helpers.py")
     steps, seen, read = [], set(), [0]
-    pending_shots: list[str] = []  # screenshot URLs collected after the previous step (what the persona sees NOW)
 
     def _collect_new_shots(n: int) -> list[str]:
         """Copy new screenshots from browser-use's folder, return their API URLs."""
@@ -162,15 +161,9 @@ def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path
         if not said:
             return  # a cell without think() is the agent poking at its own code, not a user step
         n = len(steps) + 1
-        # QA-02: use screenshots from BEFORE this cell (what the persona saw when thinking)
-        if n == 1:
-            # first step: any screenshots already in the folder are the initial page load
-            urls = _collect_new_shots(n)
-        else:
-            urls = pending_shots.copy()
-        pending_shots.clear()
-        # collect screenshots taken by this cell's execution — they show the RESULT, pending for next step
-        pending_shots.extend(_collect_new_shots(n))
+        # think() captures a screenshot at the start of every cell (what the persona sees NOW),
+        # so all new screenshots belong to this step
+        urls = _collect_new_shots(n)
         step = {
             "step_num": n,
             "action": said[-1]["action"] if said else code,
