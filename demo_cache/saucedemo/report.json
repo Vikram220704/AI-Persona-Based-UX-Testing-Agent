@@ -1,80 +1,300 @@
 {
-  "narrative": "Every participant successfully completed the purchase journey, confirming that the core transactional flow is functional. However, the experience varied significantly based on user needs, with the low-vision user encountering accessibility barriers that hindered navigation and the power user feeling frustrated by an inefficient, multistep interface. These findings suggest that while the site meets basic operational requirements, it fails to accommodate diverse user needs or provide a streamlined process for efficient shopping. Addressing these friction points is essential to creating a more inclusive and productive environment for all shoppers.",
+  "narrative": "The first-time user completed the journey in 21 steps but encountered friction with repetitive input requirements (f-006, f-007) and confusing jargon (f-003, f-005). The low-vision user successfully completed the purchase in 9 steps, though they faced critical accessibility barriers including non-functional focus indicators (f-009) and a broken tab order (f-008). The impatient power user abandoned the process in only 4 steps, citing excessive page navigation (f-013, f-014, f-015) as the primary reason for departure. Overall, the site requires significant improvements to both usability and accessibility to support diverse user needs.",
   "consensus": [],
   "personas": {
     "first-time": {
       "completed": true,
-      "steps_taken": 6,
+      "steps_taken": 21,
       "outcome": "completed",
-      "quote": "Okay, I see the Checkout Overview page with the item total, tax, and final total. Let's click 'Finish' to complete the order."
+      "quote": "Okay, I'm logged in and looking at the Products page. Let's read the products carefully. Oh, the product description for Sauce Labs Backpack says 'carry.allTheThings() with the sleek, streamlined Sly Pack...'. That code-like syntax 'carry.allTheThings()' feels very strange and jargon-filled for a normal shopper! Let's record this finding and browse the products."
     },
     "low-vision": {
       "completed": true,
-      "steps_taken": 7,
+      "steps_taken": 9,
       "outcome": "completed",
-      "quote": "I need to type the username and password, but the focus indicators are invisible when I tab! Let's type into Username and Password and log in."
+      "quote": "Nothing has focus when tabbing? That's terrible for keyboard users! Let's add the Sauce Labs Backpack to the cart."
     },
     "power-user": {
-      "completed": true,
-      "steps_taken": 5,
-      "outcome": "completed",
-      "quote": "Another confirmation screen. Seriously? Just finish already."
+      "completed": false,
+      "steps_taken": 4,
+      "outcome": "abandoned",
+      "quote": "Why is there a separate cart page? I already clicked add to cart! Unnecessary step #2."
     }
   },
   "findings": [
     {
-      "id": "f-001",
-      "step": 1,
-      "screenshot": "/api/screenshots/run_mock/low-vision_step1.jpg",
-      "issue": "Focus indicators are entirely missing across the entire site when tabbing through form fields and buttons.",
-      "severity": "high",
+      "id": "f-008",
+      "step": 4,
+      "screenshot": "/api/screenshots/run_mock/low-vision_step4.jpg",
+      "issue": "Keyboard tab navigation completely skips product elements and interactive items on the products page, preventing keyboard-only users from proceeding without mouse assistance.",
+      "severity": "critical",
       "persona": "low-vision",
-      "category": "accessibility"
+      "category": "accessibility",
+      "friction_code": "F1"
     },
     {
-      "id": "f-004",
+      "id": "f-012",
       "step": 4,
       "screenshot": "/api/screenshots/run_mock/power-user_step4.jpg",
-      "issue": "Form fields do not support browser autofill, forcing me to manually input address details.",
-      "severity": "high",
+      "issue": "Impatient Power User did not complete the journey: The checkout process had too many redundant steps and screens (cart view, separate information form, overview page), hitting my limit of 3 unnecessary steps. I am abandoning the flow due to wasted clicks.",
+      "severity": "critical",
       "persona": "power-user",
-      "category": "usability"
+      "category": "usability",
+      "friction_code": null
+    },
+    {
+      "id": "f-009",
+      "step": 2,
+      "screenshot": "/api/screenshots/run_mock/low-vision_step2.jpg",
+      "issue": "The focus indicator is entirely invisible when tabbing through form inputs and buttons on the login page and products page, making keyboard navigation extremely frustrating.",
+      "severity": "high",
+      "persona": "low-vision",
+      "category": "accessibility",
+      "friction_code": "F1"
+    },
+    {
+      "id": "f-010",
+      "step": 1,
+      "screenshot": "/api/screenshots/run_mock/low-vision_step1.jpg",
+      "issue": "Login screen text size and contrast are insufficient for low-vision users to read without significant strain.",
+      "severity": "high",
+      "persona": "low-vision",
+      "category": "accessibility",
+      "friction_code": null
+    },
+    {
+      "id": "f-001",
+      "step": 10,
+      "screenshot": "/api/screenshots/run_mock/first-time_step10.jpg",
+      "issue": "Cart icon badge is not a functional link to the cart page",
+      "severity": "medium",
+      "persona": "first-time",
+      "category": "navigation",
+      "friction_code": "F2"
     },
     {
       "id": "f-002",
-      "step": 1,
-      "screenshot": "/api/screenshots/run_mock/low-vision_step1.jpg",
-      "issue": "Multiple descriptive and body text elements are rendered in 14px size, which is below the 16px threshold for low vision users.",
+      "step": 12,
+      "screenshot": "/api/screenshots/run_mock/first-time_step12.jpg",
+      "issue": "Checkout button requires multiple interactions to register",
+      "severity": "medium",
+      "persona": "first-time",
+      "category": "usability",
+      "friction_code": "F3"
+    },
+    {
+      "id": "f-011",
+      "step": 6,
+      "screenshot": "/api/screenshots/run_mock/low-vision_step6.jpg",
+      "issue": "The shopping cart icon lacks an accessible name or text alternative, making it non-identifiable for users relying on screen readers or needing clear button labels.",
       "severity": "medium",
       "persona": "low-vision",
-      "category": "accessibility"
+      "category": "accessibility",
+      "friction_code": "F2"
+    },
+    {
+      "id": "f-013",
+      "step": 2,
+      "screenshot": "/api/screenshots/run_mock/power-user_step2.jpg",
+      "issue": "Cart page requires an extra click to view before checkout instead of direct checkout.",
+      "severity": "medium",
+      "persona": "power-user",
+      "category": "navigation",
+      "friction_code": "F3"
+    },
+    {
+      "id": "f-014",
+      "step": 3,
+      "screenshot": "/api/screenshots/run_mock/power-user_step3.jpg",
+      "issue": "Separate cart overview page before checkout options.",
+      "severity": "medium",
+      "persona": "power-user",
+      "category": "navigation",
+      "friction_code": "F3"
+    },
+    {
+      "id": "f-015",
+      "step": 4,
+      "screenshot": "/api/screenshots/run_mock/power-user_step4.jpg",
+      "issue": "Checkout overview step requires yet another separate page before final finish.",
+      "severity": "medium",
+      "persona": "power-user",
+      "category": "navigation",
+      "friction_code": "F3"
+    },
+    {
+      "id": "f-016",
+      "step": 2,
+      "screenshot": "/api/screenshots/run_mock/power-user_step2.jpg",
+      "issue": "Add to cart functionality requires an explicit action to view cart contents instead of providing immediate feedback or a direct path to checkout.",
+      "severity": "medium",
+      "persona": "power-user",
+      "category": "navigation",
+      "friction_code": "F6"
     },
     {
       "id": "f-003",
-      "step": 4,
-      "screenshot": "/api/screenshots/run_mock/low-vision_step4.jpg",
-      "issue": "The shopping cart icon lacks a text label, forcing me to rely on visual identification which is difficult given my vision constraints.",
-      "severity": "medium",
-      "persona": "low-vision",
-      "category": "accessibility"
+      "step": 7,
+      "screenshot": "/api/screenshots/run_mock/first-time_step7.jpg",
+      "issue": "Product description uses code-like syntax: 'carry.allTheThings() with the sleek, streamlined Sly Pack...'",
+      "severity": "low",
+      "persona": "first-time",
+      "category": "content",
+      "friction_code": "F2"
+    },
+    {
+      "id": "f-004",
+      "step": 8,
+      "screenshot": "/api/screenshots/run_mock/first-time_step8.jpg",
+      "issue": "Adding a product to cart does not show an explicit confirmation message or banner, only updates the badge number.",
+      "severity": "low",
+      "persona": "first-time",
+      "category": "content",
+      "friction_code": "F6"
     },
     {
       "id": "f-005",
-      "step": 3,
-      "screenshot": "/api/screenshots/run_mock/power-user_step3.jpg",
-      "issue": "Why is there a separate cart page? Extra click required to view cart before checkout.",
-      "severity": "medium",
-      "persona": "power-user",
-      "category": "navigation"
+      "step": 20,
+      "screenshot": "/api/screenshots/run_mock/first-time_step20.jpg",
+      "issue": "Payment information uses code-like jargon: 'SauceCard #31337'",
+      "severity": "low",
+      "persona": "first-time",
+      "category": "content",
+      "friction_code": "F2"
     },
     {
       "id": "f-006",
-      "step": 5,
-      "screenshot": "/api/screenshots/run_mock/power-user_step5.jpg",
-      "issue": "Another confirmation screen (Checkout: Overview) before finishing the order. Seriously? Redundant step.",
-      "severity": "medium",
-      "persona": "power-user",
-      "category": "usability"
+      "step": 4,
+      "screenshot": "/api/screenshots/run_mock/first-time_step4.jpg",
+      "issue": "Redundant interaction required to confirm input in the password field",
+      "severity": "low",
+      "persona": "first-time",
+      "category": "usability",
+      "friction_code": "F3"
+    },
+    {
+      "id": "f-007",
+      "step": 17,
+      "screenshot": "/api/screenshots/run_mock/first-time_step17.jpg",
+      "issue": "Postal code field requires redundant input for data submission",
+      "severity": "low",
+      "persona": "first-time",
+      "category": "usability",
+      "friction_code": "F3"
+    }
+  ],
+  "ai_reviews": [
+    {
+      "finding_id": "f-008",
+      "verdict": "unsure",
+      "rule": "hallmark, focus: every interactive element shows a visible focus ring, instantly",
+      "note": "A static screenshot cannot demonstrate whether keyboard navigation works or if elements are reachable via tab.",
+      "fix": "Ensure all interactive product buttons are in the natural tab order."
+    },
+    {
+      "finding_id": "f-012",
+      "verdict": "confirmed",
+      "rule": "impeccable, cognitive load: four options or fewer at a decision point; no step between intent and result that adds nothing",
+      "note": "The checkout flow forces a separate information input screen, adding unnecessary steps to the final purchase process.",
+      "fix": "Consolidate the shipping and overview information onto a single page to reduce navigation steps."
+    },
+    {
+      "finding_id": "f-009",
+      "verdict": "unsure",
+      "rule": "hallmark, focus: every interactive element shows a visible focus ring, instantly",
+      "note": "A screenshot cannot confirm the presence or visibility of a dynamic focus indicator state.",
+      "fix": "Implement a high-contrast focus ring around inputs and buttons when active."
+    },
+    {
+      "finding_id": "f-010",
+      "verdict": "unsure",
+      "rule": "impeccable, contrast: body text at least 4.5:1, large text and control borders at least 3:1",
+      "note": "The provided screenshot does not contain enough visual data to accurately measure text contrast ratios.",
+      "fix": "Increase contrast for all body text to meet a minimum 4.5:1 ratio."
+    },
+    {
+      "finding_id": "f-001",
+      "verdict": "disputed",
+      "rule": "impeccable, visibility of system status: every action confirms what happened (added to cart, saved, submitted)",
+      "note": "The cart icon is a standard link, and it is unreasonable to expect the small badge number to act as a secondary button.",
+      "fix": "Ensure the entire cart icon container is clearly defined as the active link area."
+    },
+    {
+      "finding_id": "f-002",
+      "verdict": "disputed",
+      "rule": "impeccable, visibility of system status: every action confirms what happened (added to cart, saved, submitted)",
+      "note": "The interaction latency described is an automation issue, not a verifiable site-wide navigation failure.",
+      "fix": "Optimize button responsiveness to ensure click events are registered instantly."
+    },
+    {
+      "finding_id": "f-011",
+      "verdict": "unsure",
+      "rule": "taste, labels: every control has a name and a visible label; pictures have alt text",
+      "note": "The screenshot does not show the underlying DOM or accessibility tree properties of the cart icon.",
+      "fix": "Add an aria-label to the shopping cart icon to identify it for screen readers."
+    },
+    {
+      "finding_id": "f-013",
+      "verdict": "confirmed",
+      "rule": "impeccable, cognitive load: four options or fewer at a decision point; no step between intent and result that adds nothing",
+      "note": "The product list forces a separate 'Add to cart' click and subsequent navigation, creating a high-friction purchase journey.",
+      "fix": "Enable a quick-add feature or direct checkout option from the product listing."
+    },
+    {
+      "finding_id": "f-014",
+      "verdict": "confirmed",
+      "rule": "impeccable, cognitive load: four options or fewer at a decision point; no step between intent and result that adds nothing",
+      "note": "The separate cart overview page is a redundant step for a single-item purchase.",
+      "fix": "Combine the cart review into the checkout payment stage."
+    },
+    {
+      "finding_id": "f-015",
+      "verdict": "confirmed",
+      "rule": "impeccable, cognitive load: four options or fewer at a decision point; no step between intent and result that adds nothing",
+      "note": "The multi-page checkout process forces users through redundant pages for simple information collection.",
+      "fix": "Use a progressive form or single-page checkout process to reduce user effort."
+    },
+    {
+      "finding_id": "f-016",
+      "verdict": "confirmed",
+      "rule": "impeccable, visibility of system status: every action confirms what happened (added to cart, saved, submitted)",
+      "note": "Adding a product requires manual navigation to the cart to verify success, lacking immediate confirmation feedback.",
+      "fix": "Add a toast notification or immediate visual change upon clicking 'Add to cart'."
+    },
+    {
+      "finding_id": "f-003",
+      "verdict": "confirmed",
+      "rule": "impeccable, match with the real world: plain language, no developer text or unexplained jargon in the UI",
+      "note": "The product description includes technical jargon ('carry.allTheThings()') that is confusing for a general shopper.",
+      "fix": "Replace technical jargon with plain, descriptive language in all product descriptions."
+    },
+    {
+      "finding_id": "f-004",
+      "verdict": "confirmed",
+      "rule": "impeccable, visibility of system status: every action confirms what happened (added to cart, saved, submitted)",
+      "note": "The site provides no clear confirmation message when a product is added, leaving the user guessing if the action succeeded.",
+      "fix": "Display a confirmation banner or update button state to indicate success."
+    },
+    {
+      "finding_id": "f-005",
+      "verdict": "confirmed",
+      "rule": "impeccable, match with the real world: plain language, no developer text or unexplained jargon in the UI",
+      "note": "The term 'SauceCard #31337' is developer-oriented jargon that distracts from the standard checkout process.",
+      "fix": "Label payment methods with recognizable names like 'Credit Card Ending in 3133'."
+    },
+    {
+      "finding_id": "f-006",
+      "verdict": "disputed",
+      "rule": "impeccable, visibility of system status: every action confirms what happened (added to cart, saved, submitted)",
+      "note": "This describes a redundant interaction caused by user error or automation retry logic, not a site bug.",
+      "fix": "Ensure the password field accepts input immediately upon focus."
+    },
+    {
+      "finding_id": "f-007",
+      "verdict": "disputed",
+      "rule": "impeccable, visibility of system status: every action confirms what happened (added to cart, saved, submitted)",
+      "note": "Redundant input is an automation behavior rather than a requirement of the form design.",
+      "fix": "Remove any requirements that force the user to re-enter form data."
     }
   ]
 }

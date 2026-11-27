@@ -1,5 +1,5 @@
 """Run personas against a URL with browser-use + Gemini as a LangGraph chain (one node per persona, then a report
-node). Emits the DESIGN_PLAN.md SSE events and persists runs/<run_id>/.
+node, then an AI design review node). Emits the DESIGN_PLAN.md SSE events and persists runs/<run_id>/.
 
     python -m agent.run [url] [persona ...] [--short]
 """
@@ -89,6 +89,39 @@ class Synthesis(BaseModel):
     neutral: list[Reword] = Field(default_factory=list, description="a rewording of each finding shared by several personas")
 
 
+# The parts of the impeccable, hallmark and taste skills that judge someone else's site rather than build our own.
+REVIEW_RULES = [
+    "impeccable, visibility of system status: every action confirms what happened (added to cart, saved, submitted)",
+    "impeccable, match with the real world: plain language, no developer text or unexplained jargon in the UI",
+    "impeccable, recognition over recall: icons carry text labels; options are visible, not hidden",
+    "impeccable, error recovery: an error names what failed and how to fix it, next to the field",
+    "impeccable, visual hierarchy: one primary action per screen, two or three secondary, the rest muted",
+    "impeccable, cognitive load: four options or fewer at a decision point; no step between intent and result that adds nothing",
+    "impeccable, contrast: body text at least 4.5:1, large text and control borders at least 3:1",
+    "hallmark, focus: every interactive element shows a visible focus ring, instantly",
+    "hallmark, readable type: body text 16px or more",
+    "taste, labels: every control has a name and a visible label; pictures have alt text",
+    "taste, copy: buttons name a verb and an object; headings name a thing",
+    "taste, forms: each error sits under its own field; a confirmation appears only after a real send",
+    "taste, tap size: every control outside running text is at least 44px tall",
+]
+Verdict = Literal["confirmed", "disputed", "unsure"]
+
+
+class AIReview(BaseModel):
+    finding_id: str
+    verdict: Verdict = Field(description=(
+        "confirmed = the screenshot and thought support the finding; disputed = the evidence contradicts it or it is "
+        "about the participant's automation, not the site; unsure = the evidence cannot settle it"))
+    rule: str = Field(description="the one rule from the list that applies, by the name before its colon, e.g. 'hallmark, focus'")
+    note: str = Field(description="one sentence under 25 words: the reviewer's judgement, naming the actual element")
+    fix: str = Field(description="one concrete change to the site, naming the element")
+
+
+class Reviews(BaseModel):
+    reviews: list[AIReview]
+
+
 _next_request: dict[str, float] = {}  # model -> earliest time its next request may go
 
 
@@ -114,8 +147,8 @@ def gemini_client(model: str) -> genai.Client:
     })
 
 
-def ask(prompt: str, schema):
-    """One structured Gemini call on the analysis model."""
+def ask(prompt: str | list, schema):
+    """One structured Gemini call on the analysis model; a list prompt mixes text and image parts."""
     client = gemini_client(ANALYSIS_MODEL)  # held in a variable: a temporary Client() is closed by GC mid-request
     config = {"response_mime_type": "application/json", "response_schema": schema}
     return client.models.generate_content(model=ANALYSIS_MODEL, contents=prompt, config=config).parsed
@@ -342,13 +375,51 @@ def build_report(results: dict[str, dict]) -> dict:
     return report
 
 
+def review_findings(findings: list[dict], results: dict[str, dict], run_dir: Path) -> list[dict]:
+    """One multimodal call: a design reviewer checks every finding against its screenshot, the persona's thought and
+    REVIEW_RULES."""
+    if not findings:
+        return []
+    thoughts = {(pid, s["step_num"]): s["thought"] for pid, r in results.items() for s in r["steps"]}
+    parts: list = [
+        "You are a senior UX and accessibility reviewer checking findings from AI personas who shopped a website. "
+        "For each finding, look at its screenshot and the persona's thought at that step, decide whether the evidence "
+        "supports it, and judge it against exactly one of these rules:\n- " + "\n- ".join(REVIEW_RULES) + "\n\n"
+        "Be strict: dispute a finding that the screenshot contradicts or that describes the persona's own automation "
+        "(selectors, scripts, retries) instead of the site. Say unsure when the screenshot cannot show the problem "
+        "(focus rings, contrast you cannot measure). Name real elements you can see. Review every finding once.\n"
+    ]
+    attached: dict[str, str] = {}  # screenshot file -> first finding id that attached it
+    for f in findings:
+        name = (f.get("screenshot") or "").rsplit("/", 1)[-1]
+        thought = thoughts.get((f["persona"], f["step"]), "")
+        parts.append(f"\n{f['id']} [{f['severity']}, {f['category']}] {f['persona']} at step {f['step']}: {f['issue']}\n"
+                     f"Persona's thought at that step: {thought!r}")
+        path = run_dir / "screenshots" / name
+        if name in attached:
+            parts.append(f"Screenshot: the same one as {attached[name]}.")
+        elif name and path.is_file() and len(attached) < 12:
+            attached[name] = f["id"]
+            parts += ["Screenshot:", genai.types.Part.from_bytes(data=path.read_bytes(), mime_type="image/jpeg")]
+        else:
+            parts.append("No screenshot.")
+    known = {f["id"] for f in findings}
+    out = {}
+    for r in ask(parts, Reviews).reviews:
+        if r.finding_id in known and r.finding_id not in out:
+            name = r.rule.split(":")[0].strip().lower()
+            r.rule = next((rule for rule in REVIEW_RULES if rule.startswith(name)), r.rule)
+            out[r.finding_id] = r.model_dump()
+    return list(out.values())
+
+
 class RunState(TypedDict):
     results: Annotated[dict[str, dict], operator.or_]
     report: dict
 
 
 def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_dir: Path, emit):
-    """persona_1 -> persona_2 -> ... -> report."""
+    """persona_1 -> persona_2 -> ... -> report -> review."""
 
     def persona_node(persona: str):
         def node(state: RunState) -> dict:
@@ -392,11 +463,24 @@ def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_di
         emit({"event": "report", "report": report})
         return {"report": report}
 
+    def review_node(state: RunState) -> dict:
+        event = {"event": "ai_review", "reviews": []}
+        try:
+            event["reviews"] = review_findings(state["report"]["findings"], state["results"], run_dir)
+        except Exception as e:  # the report stands without the reviewer
+            log.warning("AI review failed: %s", e)
+            event["error"] = f"{type(e).__name__}: {e}"
+        report = {**state["report"], "ai_reviews": event["reviews"]}  # the emitted report event stays as sent
+        write_json(run_dir / "report.json", report)
+        emit(event)
+        return {"report": report}
+
     graph = StateGraph(RunState)
-    chain = [*personas, "report"]
+    chain = [*personas, "report", "review"]
     for persona in personas:
         graph.add_node(persona, persona_node(persona))
     graph.add_node("report", report_node)
+    graph.add_node("review", review_node)
     for a, b in zip([START, *chain], [*chain, END]):
         graph.add_edge(a, b)
     return graph.compile()

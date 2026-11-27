@@ -74,6 +74,21 @@
   .field:disabled { background: var(--color-ink); color: var(--color-bar-muted); cursor: not-allowed; }
   .field:user-invalid { border-color: var(--color-high); }
 
+  .notes {
+    min-height: 2.75rem;
+    width: 100%;
+    padding-inline: 0.75rem;
+    border: 2px solid var(--color-ink-2);
+    border-radius: var(--radius-md);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-weight: 400;
+    caret-color: var(--color-accent);
+    transition: border-color var(--dur-micro) var(--ease-out);
+  }
+  .notes::placeholder { color: var(--color-muted); }
+  .notes:hover { border-color: var(--color-ink); }
+
   .seg {
     display: inline-flex;
     align-items: baseline;
@@ -101,6 +116,15 @@
     background: var(--color-caption);
     color: var(--color-ink);
   }
+
+  /* The AI reviewer's subtitle: an ink band joined to the bottom of the thought caption */
+  .subtitle {
+    border: 2px solid var(--color-ink);
+    border-top: 0;
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+  .subtitle-muted { color: color-mix(in oklab, var(--color-paper) 80%, var(--color-ink)); }
 
   .strip {
     scrollbar-color: var(--color-muted) transparent;

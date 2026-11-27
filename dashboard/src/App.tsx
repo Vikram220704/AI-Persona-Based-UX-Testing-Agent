@@ -1,14 +1,16 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Feed, snippet } from './Feed'
+import { Feed, Idle, snippet } from './Feed'
 import { Findings } from './Findings'
 import { ReportView } from './Report'
 import { JOURNEYS, personaName, plural } from './types'
-import type { Conn, Journey, PersonaRun, Run, RunEvent, RunListItem, Step, StepRef } from './types'
+import type { AIReview, Conn, Journey, PersonaRun, Run, RunEvent, RunListItem, Step, StepRef } from './types'
 
 const emptyRun = (): Run => ({
-  runId: '', url: '', journey: null, personas: [], byPersona: {}, findings: [], report: null, latest: null,
-  complete: false, errors: [],
+  runId: '', url: '', journey: null, personas: [], byPersona: {}, findings: [], report: null, aiReviews: null,
+  aiReviewError: null, latest: null, complete: false, errors: [],
 })
+
+const byFinding = (reviews: AIReview[]) => Object.fromEntries(reviews.map((r) => [r.finding_id, r]))
 
 function setParam(key: string, value: string | null) {
   const q = new URLSearchParams(location.search)
@@ -50,12 +52,17 @@ function apply(run: Run, e: RunEvent | null): Run {
         ...p, status: e.outcome ?? (e.completed ? 'completed' : 'abandoned'), stepsTaken: e.steps_taken,
       }))
     case 'report': {
-      let next: Run = { ...run, report: e.report, findings: e.report.findings }
+      let next: Run = {
+        ...run, report: e.report, findings: e.report.findings,
+        aiReviews: e.report.ai_reviews ? byFinding(e.report.ai_reviews) : run.aiReviews,
+      }
       for (const [id, p] of Object.entries(e.report.personas)) {
         next = withPersona(next, id, (pr) => ({ ...pr, status: p.outcome, stepsTaken: p.steps_taken }))
       }
       return next
     }
+    case 'ai_review':
+      return { ...run, aiReviews: byFinding(e.reviews), aiReviewError: e.error ?? null }
     case 'run_complete':
       return { ...run, complete: true }
     case 'error':
@@ -355,30 +362,37 @@ export default function App() {
           </div>
         )}
 
-        <Feed
-          run={run}
-          conn={conn}
-          history={history}
-          shown={shown}
-          pinned={findStep(pinned) ? pinned : null}
-          onPin={setPinned}
-          onOpenRun={watch}
-          onReplay={() => start(true)}
-        />
-        <ReportView run={run} running={busy} onShowFindings={showFindings} />
-        <Findings
-          findings={run.findings}
-          merged={!!run.report}
-          running={busy}
-          started={!!run.runId}
-          runId={run.runId}
-          filter={filter}
-          onFilter={filterFindings}
-          highlight={highlight}
-          onClearHighlight={() => setHighlight(null)}
-          canShow={(ref) => !!findStep(ref)}
-          onShowStep={showStep}
-        />
+        {!run.runId && !busy ? (
+          <Idle history={history} onOpenRun={watch} onReplay={() => start(true)} />
+        ) : (
+          <>
+            <Feed
+              run={run}
+              conn={conn}
+              shown={shown}
+              pinned={findStep(pinned) ? pinned : null}
+              onPin={setPinned}
+            />
+            <ReportView run={run} running={busy} onShowFindings={showFindings} />
+            {run.runId && (
+              <Findings
+                key={run.runId}
+                findings={run.findings}
+                aiReviews={run.aiReviews}
+                aiReviewError={run.aiReviewError}
+                merged={!!run.report}
+                running={busy}
+                runId={run.runId}
+                filter={filter}
+                onFilter={filterFindings}
+                highlight={highlight}
+                onClearHighlight={() => setHighlight(null)}
+                canShow={(ref) => !!findStep(ref)}
+                onShowStep={showStep}
+              />
+            )}
+          </>
+        )}
       </main>
     </div>
   )

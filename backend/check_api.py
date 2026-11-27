@@ -1,5 +1,5 @@
 """API contract check without Gemini or a browser: cached mock replay, 404s, screenshot path guard, and the real-run
-plumbing (LangGraph chain, findings extraction, merge, report) with run_persona and the LLM calls faked.
+plumbing (LangGraph chain, findings extraction, merge, report, AI review) with run_persona and the LLM calls faked.
 
     python -m backend.check_api
 """
@@ -39,7 +39,15 @@ def fake_persona(run_id, persona, url, journey, run_dir, emit):
             "error": None, "steps": steps, "findings": findings}
 
 
+review_prompts = []
+
+
 def fake_ask(prompt, schema):
+    if schema is agent_run.Reviews:
+        review_prompts.append(prompt)
+        review = {"verdict": "confirmed", "rule": "hallmark, focus", "note": "No ring on the field.", "fix": "Add one."}
+        return schema(reviews=[{"finding_id": "f-001", **review}, {"finding_id": "f-001", **review, "verdict": "disputed"},
+                               {"finding_id": "f-404", **review}])
     if schema is agent_run.Extracted:
         return schema(findings=[{"step": 2, "issue": "Extracted: tiny badge", "severity": "medium", "category": "usability"}],
                       tooling=[2])
@@ -61,18 +69,21 @@ def events(run_id):
 assert client.post("/api/runs/start", json={"url": "https://www.saucedemo.com", "mock": True}).json() == {"run_id": "run_mock"}
 mock = events("run_mock")
 cached = [json.loads(line) for line in (main.MOCK_DIR / "events.jsonl").read_text(encoding="utf-8").splitlines()]
-assert mock == cached and [e["event"] for e in mock][-2:] == ["report", "run_complete"]
+assert mock == cached and [e["event"] for e in mock][-3:] == ["report", "ai_review", "run_complete"]
 assert all(e["run_id"] == "run_mock" for e in mock)
 assert {e["persona"] for e in mock if e["event"] == "persona_complete"} == {"first-time", "low-vision", "power-user"}
 shots = [e["screenshot"] for e in mock if e["event"] == "step" and e["screenshot"]]
 assert shots and all(client.get(s).status_code == 200 for s in shots)
 mock_detail = client.get("/api/runs/run_mock").json()
-assert mock_detail["meta"]["run_id"] == "run_mock" and mock_detail["report"] == mock[-2]["report"]
+mock_report, mock_reviews = mock[-3]["report"], mock[-2]["reviews"]
+assert mock_detail["meta"]["run_id"] == "run_mock" and mock_detail["report"] == {**mock_report, "ai_reviews": mock_reviews}
 assert mock[0]["journey"] in ("full", "short")
 assert all(e["outcome"] for e in mock if e["event"] == "persona_complete")
 assert all(e["thought"] for e in mock if e["event"] == "step")
-mock_ids = {f["id"] for f in mock[-2]["report"]["findings"]}
-assert all(set(c["finding_ids"]) <= mock_ids for c in mock[-2]["report"]["consensus"])
+mock_ids = {f["id"] for f in mock_report["findings"]}
+assert all(set(c["finding_ids"]) <= mock_ids for c in mock_report["consensus"])
+assert mock_reviews and {r["finding_id"] for r in mock_reviews} <= mock_ids
+assert all(r["verdict"] in ("confirmed", "disputed", "unsure") and r["rule"] in agent_run.REVIEW_RULES for r in mock_reviews)
 
 # 404s, 422s and path guard
 assert client.get("/api/runs/stream?run_id=nope").status_code == 404
@@ -91,7 +102,7 @@ release.set()
 got = events(run_id)
 persona = ["persona_started", "step", "step", "finding", "finding", "finding", "persona_complete"]
 abandoned = [*persona[:-1], "finding", "persona_complete"]
-assert [e["event"] for e in got] == ["run_started", *persona, *abandoned, *persona, "report", "run_complete"], [e["event"] for e in got]
+assert [e["event"] for e in got] == ["run_started", *persona, *abandoned, *persona, "report", "ai_review", "run_complete"], [e["event"] for e in got]
 assert got[0]["personas"] == ["first-time", "low-vision", "power-user"] and journeys == ["short"] * 3
 assert got[0]["journey"] == "short"
 assert [e["outcome"] for e in got if e["event"] == "persona_complete"] == ["completed", "abandoned", "completed"]
@@ -104,7 +115,12 @@ assert found[3]["issue"].startswith("Low-Vision User did not complete the journe
 assert found[2]["screenshot"] == f"/api/screenshots/{run_id}/first-time_step1.jpg"  # step 2 has none: nearest earlier one
 assert client.get(found[2]["screenshot"]).content == b"jpeg"
 
-report = got[-2]["report"]
+report = got[-3]["report"]
+# AI review: one call with the screenshots attached; unknown and repeated ids dropped; rule names resolved to the rule
+focus_rule = next(r for r in agent_run.REVIEW_RULES if r.startswith("hallmark, focus"))
+assert got[-2]["reviews"] == [{"finding_id": "f-001", "verdict": "confirmed", "rule": focus_rule,
+                               "note": "No ring on the field.", "fix": "Add one."}], got[-2]
+assert len(review_prompts) == 1 and any(not isinstance(p, str) for p in review_prompts[0])
 lows = [f for f in report["findings"] if f["issue"] == "No feedback after adding to cart"]
 assert len(lows) == 1 and lows[0]["personas"] == ["first-time", "low-vision", "power-user"], lows  # merged across personas
 assert len(report["findings"]) == 10 - 2 - 2  # 3 identical lows -> 1, 3 identical extracted -> 1
@@ -133,7 +149,7 @@ listed = [r["run_id"] for r in client.get("/api/runs").json()]
 assert listed[0] == run_id and "run_mock" in listed, listed
 detail = client.get(f"/api/runs/{run_id}").json()
 assert detail["meta"]["status"] == "complete", detail["meta"]
-assert detail["report"] == report
+assert detail["report"] == {**report, "ai_reviews": got[-2]["reviews"]}
 assert len(detail["findings"]) == 10, detail["findings"]
 assert len(detail["personas"]["first-time"]["steps"]) == 2
 
