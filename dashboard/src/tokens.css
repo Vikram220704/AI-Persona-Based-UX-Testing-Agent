@@ -50,7 +50,7 @@
   --color-focus: oklch(66% 0.2 350);
   --color-critical: oklch(50% 0.19 27);
   --color-high: oklch(74% 0.16 58);
-  --color-medium: oklch(88% 0.15 95);
+  --color-medium: oklch(82% 0.15 90);
   --color-low: oklch(50% 0.13 252);
   --color-success: oklch(47% 0.12 150);
   --color-error: oklch(47% 0.17 27);
@@ -86,4 +86,22 @@
 :root {
   --text-md: 1rem;
   --space-3xl: 6rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: oklch(18% 0.01 260);
+    --color-paper-2: oklch(23% 0.01 260);
+    --color-paper-3: oklch(28% 0.01 260);
+    --color-ink: oklch(95% 0.01 260);
+    --color-ink-2: oklch(75% 0.02 260);
+    --color-muted: oklch(55% 0.02 260);
+    --color-rule: oklch(30% 0.01 260);
+    --color-bar-field: oklch(25% 0.02 255);
+    --color-bar-rule: oklch(45% 0.02 255);
+    --color-bar-muted: oklch(70% 0.02 250);
+    --color-caption: oklch(25% 0.03 215);
+    --color-notice-wash: oklch(30% 0.04 85);
+    --color-error-wash: oklch(25% 0.06 25);
+  }
 }

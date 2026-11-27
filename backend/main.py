@@ -7,6 +7,7 @@ import json
 import re
 import threading
 from typing import Literal
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,6 +25,7 @@ NAME = re.compile(r"[\w.-]+")
 MOCK = "run_mock"
 MOCK_DIR = agent_run.ROOT / "demo_cache" / "saucedemo"  # a real run, cached by backend/cache_demo.py
 MOCK_DELAY = 1.2
+CUTOFF = "2026-11-27T22:24"
 
 live: dict[str, list[dict]] = {}  # run_id -> events so far, appended by the run's worker thread
 
@@ -52,6 +54,8 @@ def read_json(path, default=None):
 def start(body: StartRun):
     if body.mock:
         return {"run_id": MOCK}
+    if urlparse(body.url).scheme not in ("http", "https"):
+        raise HTTPException(422, "Only http:// and https:// URLs are supported")
     personas = body.personas or ALL_PERSONAS
     if unknown := [p for p in personas if p not in agent_run.PERSONAS]:
         raise HTTPException(422, f"unknown personas: {unknown}")
@@ -92,7 +96,8 @@ async def stream(run_id: str = MOCK):
 def list_runs():
     metas = [read_json(p / "meta.json") for p in [*agent_run.RUNS.glob("*/"), MOCK_DIR]]
     return sorted(
-        ({k: m.get(k) for k in ("run_id", "url", "started_at", "status")} for m in metas if m),
+        ({k: m.get(k) for k in ("run_id", "url", "started_at", "status")}
+         for m in metas if m and (m.get("started_at") or "") >= CUTOFF),
         key=lambda m: m["started_at"] or "",
         reverse=True,
     )

@@ -148,7 +148,10 @@ export default function App() {
     let count = 0
     let best = 0
     let stalls = 0
-    es.onopen = () => setConn('live')
+    es.onopen = () => {
+      setConn('live')
+      document.getElementById('status-bar')?.focus()
+    }
     es.onmessage = (m) => {
       let e: RunEvent
       try {
@@ -228,7 +231,8 @@ export default function App() {
         action: running ? { label: 'Watch the running test', run: () => watch(running) } : undefined,
       })
     } else if (res.status >= 500) {
-      setNotice(down(() => start(mock)))
+      const detail = await rejection(res)
+      setNotice({ kind: 'error', text: `The server hit an error: ${detail}. Try again or check the server logs.` })
     } else {
       setNotice({ kind: 'error', text: `The server rejected this test: ${await rejection(res)}. Check the URL and try again.` })
     }
@@ -245,6 +249,17 @@ export default function App() {
     }
   }
 
+  function reset() {
+    source.current?.close()
+    dispatch(null)
+    setPinned(null)
+    setHighlight(null)
+    setNotice(null)
+    setConn('idle')
+    setParam('run', null)
+    loadHistory()
+  }
+
   const findStep = (ref: StepRef | null) =>
     ref ? run.byPersona[ref.persona]?.steps.find((s) => s.step_num === ref.step_num) ?? null : null
   const shown = findStep(pinned) ?? run.latest
@@ -257,6 +272,9 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-paper text-ink">
+      <a href="#main" className="visually-hidden focus:not-sr-only absolute left-2 top-2 z-50 bg-ink text-paper px-3 py-2 font-bold">
+        Skip to main content
+      </a>
       <header className="bg-ink text-paper">
         <div className="mx-auto flex max-w-page flex-col gap-x-8 gap-y-3 px-4 py-4 md:px-8 lg:flex-row lg:items-end">
           <h1 className="text-lg font-bold whitespace-nowrap lg:pb-1.5">Persona UX Testing</h1>
@@ -301,9 +319,9 @@ export default function App() {
         </div>
       </header>
 
-      <StatusBar run={run} conn={conn} />
+      <StatusBar run={run} conn={conn} onReset={reset} />
 
-      <main className="mx-auto flex max-w-page flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
+      <main id="main" className="mx-auto flex max-w-page flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
         {notice && (
           <div
             role="alert"
@@ -365,7 +383,7 @@ export default function App() {
   )
 }
 
-function StatusBar({ run, conn }: { run: Run; conn: Conn }) {
+function StatusBar({ run, conn, onReset }: { run: Run; conn: Conn; onReset: () => void }) {
   const journey = run.journey ? `, ${JOURNEYS[run.journey]}` : ''
   const text = {
     idle: 'No test running.',
@@ -378,12 +396,20 @@ function StatusBar({ run, conn }: { run: Run; conn: Conn }) {
     done: `Finished testing ${run.url}${journey}.`,
     closed: run.runId ? `The stream for ${run.url} closed before the run finished.` : 'Not connected.',
   }[conn]
+  const showBack = conn === 'done' || conn === 'closed'
   return (
-    <div className="border-b border-rule bg-paper-2">
-      <p className="mx-auto max-w-page px-4 py-2 text-sm text-ink-2 wrap-anywhere md:px-8">
-        <span role="status">{text}</span>
-        {conn === 'live' && run.latest && ` Now: ${personaName(run.latest.persona)}, step ${run.latest.step_num}.`}
-      </p>
+    <div id="status-bar" tabIndex={-1} className="border-b border-rule bg-paper-2">
+      <div className="mx-auto flex max-w-page items-center justify-between gap-4 px-4 py-2 text-sm text-ink-2 md:px-8">
+        <p className="wrap-anywhere">
+          <span role="status">{text}</span>
+          {conn === 'live' && run.latest && ` Now: ${personaName(run.latest.persona)}, step ${run.latest.step_num}.`}
+        </p>
+        {showBack && (
+          <button type="button" className="btn-text shrink-0" onClick={onReset}>
+            New test / All runs
+          </button>
+        )}
+      </div>
     </div>
   )
 }
