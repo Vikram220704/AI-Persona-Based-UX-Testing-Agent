@@ -1,86 +1,77 @@
 {
-  "narrative": "All users successfully completed their purchase journey, yet they encountered significant friction that hindered the experience. First-time and low-vision users faced hurdles with accessibility and clarity, particularly regarding login readability and navigation, while the power user was frustrated by redundant steps that slowed down the process. These findings suggest that the platform lacks the polish required for both inclusive accessibility and efficient, high-speed task completion. Addressing these gaps is essential for improving overall usability and satisfaction across diverse user groups.",
+  "narrative": "Every participant successfully completed the purchase journey, confirming that the core transactional flow is functional. However, the experience varied significantly based on user needs, with the low-vision user encountering accessibility barriers that hindered navigation and the power user feeling frustrated by an inefficient, multistep interface. These findings suggest that while the site meets basic operational requirements, it fails to accommodate diverse user needs or provide a streamlined process for efficient shopping. Addressing these friction points is essential to creating a more inclusive and productive environment for all shoppers.",
   "consensus": [],
   "personas": {
     "first-time": {
       "completed": true,
-      "steps_taken": 13,
+      "steps_taken": 6,
       "outcome": "completed",
-      "quote": "Let's see what's on this page... Ah, it's a login page for Swag Labs. It asks for a Username and Password. Let's look around carefully."
+      "quote": "Okay, I see the Checkout Overview page with the item total, tax, and final total. Let's click 'Finish' to complete the order."
     },
     "low-vision": {
       "completed": true,
-      "steps_taken": 10,
+      "steps_taken": 7,
       "outcome": "completed",
-      "quote": "Where did the focus go? I pressed Tab and nothing is highlighted. The focus indicator is invisible, which makes it so hard to know where I am! Let me type in the password."
+      "quote": "I need to type the username and password, but the focus indicators are invisible when I tab! Let's type into Username and Password and log in."
     },
     "power-user": {
       "completed": true,
-      "steps_taken": 17,
+      "steps_taken": 5,
       "outcome": "completed",
-      "quote": "Another confirmation screen. Seriously? Clicking Finish."
+      "quote": "Another confirmation screen. Seriously? Just finish already."
     }
   },
   "findings": [
     {
-      "id": "f-002",
-      "step": 2,
-      "screenshot": "/api/screenshots/run_mock/low-vision_step2.jpg",
-      "issue": "Invisible focus indicators when tabbing through form fields on the login page (Username and Password fields showed no visible focus ring).",
+      "id": "f-001",
+      "step": 1,
+      "screenshot": "/api/screenshots/run_mock/low-vision_step1.jpg",
+      "issue": "Focus indicators are entirely missing across the entire site when tabbing through form fields and buttons.",
       "severity": "high",
       "persona": "low-vision",
       "category": "accessibility"
     },
     {
-      "id": "f-001",
-      "step": 2,
-      "screenshot": "/api/screenshots/run_mock/first-time_step1.jpg",
-      "issue": "I was confused by technical instructions regarding selectors and helper definitions that appeared before I could proceed with the login.",
-      "severity": "medium",
-      "persona": "first-time",
+      "id": "f-004",
+      "step": 4,
+      "screenshot": "/api/screenshots/run_mock/power-user_step4.jpg",
+      "issue": "Form fields do not support browser autofill, forcing me to manually input address details.",
+      "severity": "high",
+      "persona": "power-user",
       "category": "usability"
     },
     {
-      "id": "f-003",
+      "id": "f-002",
       "step": 1,
       "screenshot": "/api/screenshots/run_mock/low-vision_step1.jpg",
-      "issue": "Login page contains 14px text ('standard_user locked_out_user problem_user', 'secret_sauce') which is below the 16px minimum required for comfortable reading with low vision.",
+      "issue": "Multiple descriptive and body text elements are rendered in 14px size, which is below the 16px threshold for low vision users.",
       "severity": "medium",
       "persona": "low-vision",
       "category": "accessibility"
     },
     {
-      "id": "f-004",
-      "step": 6,
-      "screenshot": "/api/screenshots/run_mock/low-vision_step6.jpg",
-      "issue": "The shopping cart icon is icon-only and lacks a descriptive text label, making it difficult for me to identify as an interactive element.",
+      "id": "f-003",
+      "step": 4,
+      "screenshot": "/api/screenshots/run_mock/low-vision_step4.jpg",
+      "issue": "The shopping cart icon lacks a text label, forcing me to rely on visual identification which is difficult given my vision constraints.",
       "severity": "medium",
       "persona": "low-vision",
       "category": "accessibility"
     },
     {
       "id": "f-005",
-      "step": 4,
+      "step": 3,
       "screenshot": "/api/screenshots/run_mock/power-user_step3.jpg",
-      "issue": "Redundant cart page before checkout when item is already added from product list",
+      "issue": "Why is there a separate cart page? Extra click required to view cart before checkout.",
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation"
     },
     {
       "id": "f-006",
-      "step": 6,
-      "screenshot": "/api/screenshots/run_mock/power-user_step3.jpg",
-      "issue": "Redundant overview / confirmation screen before final order placement",
-      "severity": "medium",
-      "persona": "power-user",
-      "category": "navigation"
-    },
-    {
-      "id": "f-007",
-      "step": 16,
-      "screenshot": "/api/screenshots/run_mock/power-user_step16.jpg",
-      "issue": "Form fields lack autofill attributes, forcing manual entry of checkout information which slows down the process",
+      "step": 5,
+      "screenshot": "/api/screenshots/run_mock/power-user_step5.jpg",
+      "issue": "Another confirmation screen (Checkout: Overview) before finishing the order. Seriously? Redundant step.",
       "severity": "medium",
       "persona": "power-user",
       "category": "usability"

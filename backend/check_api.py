@@ -44,8 +44,11 @@ def fake_ask(prompt, schema):
         return schema(findings=[{"step": 2, "issue": "Extracted: tiny badge", "severity": "medium", "category": "usability"}],
                       tooling=[2])
     return schema(narrative="Two finished, one gave up.", quotes=[{"persona": "power-user", "step": 2}],
-                  consensus=[{"issue": "No add-to-cart feedback", "severity": "low", "finding_ids": ["f-003", "f-007", "f-404"]},
-                             {"issue": "single persona", "severity": "high", "finding_ids": ["f-001"]}])
+                  consensus=[{"issue": "No add-to-cart feedback", "severity": "low", "finding_ids": ["f-003", "f-002", "f-404"]},
+                             {"issue": "single persona", "severity": "high", "finding_ids": ["f-001"]},
+                             {"issue": "merged-away ids", "severity": "low", "finding_ids": ["f-007", "f-010"]}],
+                  neutral=[{"finding_id": "f-002", "issue": "Adding to cart only shows a tiny badge"},
+                           {"finding_id": "f-001", "issue": "not shared: keeps its wording"}])
 
 
 def events(run_id):
@@ -65,6 +68,11 @@ shots = [e["screenshot"] for e in mock if e["event"] == "step" and e["screenshot
 assert shots and all(client.get(s).status_code == 200 for s in shots)
 mock_detail = client.get("/api/runs/run_mock").json()
 assert mock_detail["meta"]["run_id"] == "run_mock" and mock_detail["report"] == mock[-2]["report"]
+assert mock[0]["journey"] in ("full", "short")
+assert all(e["outcome"] for e in mock if e["event"] == "persona_complete")
+assert all(e["thought"] for e in mock if e["event"] == "step")
+mock_ids = {f["id"] for f in mock[-2]["report"]["findings"]}
+assert all(set(c["finding_ids"]) <= mock_ids for c in mock[-2]["report"]["consensus"])
 
 # 404s, 422s and path guard
 assert client.get("/api/runs/stream?run_id=nope").status_code == 404
@@ -85,6 +93,8 @@ persona = ["persona_started", "step", "step", "finding", "finding", "finding", "
 abandoned = [*persona[:-1], "finding", "persona_complete"]
 assert [e["event"] for e in got] == ["run_started", *persona, *abandoned, *persona, "report", "run_complete"], [e["event"] for e in got]
 assert got[0]["personas"] == ["first-time", "low-vision", "power-user"] and journeys == ["short"] * 3
+assert got[0]["journey"] == "short"
+assert [e["outcome"] for e in got if e["event"] == "persona_complete"] == ["completed", "abandoned", "completed"]
 assert all(e["run_id"] == run_id for e in got)
 found = [e["finding"] for e in got if e["event"] == "finding"]
 assert [f["id"] for f in found] == [f"f-{i:03d}" for i in range(1, 11)]
@@ -98,8 +108,22 @@ report = got[-2]["report"]
 lows = [f for f in report["findings"] if f["issue"] == "No feedback after adding to cart"]
 assert len(lows) == 1 and lows[0]["personas"] == ["first-time", "low-vision", "power-user"], lows  # merged across personas
 assert len(report["findings"]) == 10 - 2 - 2  # 3 identical lows -> 1, 3 identical extracted -> 1
+merged_ids = {f["id"] for f in report["findings"]}
+assert merged_ids == {"f-001", "f-002", "f-003", "f-004", "f-005", "f-008"}, merged_ids
+everyone = ["first-time", "low-vision", "power-user"]
 assert report["consensus"] == [{"issue": "No add-to-cart feedback", "severity": "low",
-                                "personas": ["first-time", "low-vision"], "finding_ids": ["f-003", "f-007"]}]
+                                "personas": everyone, "finding_ids": ["f-003", "f-002"]}], report["consensus"]
+assert all(set(c["finding_ids"]) <= merged_ids for c in report["consensus"])  # links to rows of the merged table
+by_id = {f["id"]: f for f in report["findings"]}
+assert by_id["f-002"]["issue"] == "Adding to cart only shows a tiny badge" and by_id["f-002"]["personas"] == everyone
+assert by_id["f-001"]["issue"] == HIGH["first-time"] and "personas" not in by_id["f-001"]
+gave_up = agent_run.merge([
+    {"id": "f-1", "step": 3, "persona": "first-time", "severity": "critical", "category": "usability",
+     "issue": "First-Time User did not complete the journey: ran out of time or steps"},
+    {"id": "f-2", "step": 9, "persona": "power-user", "severity": "critical", "category": "usability",
+     "issue": "Impatient Power User did not complete the journey: ran out of time or steps"}])
+assert len(gave_up) == 1 and gave_up[0]["personas"] == ["first-time", "power-user"], gave_up
+assert gave_up[0]["issue"].startswith("First-Time User and Impatient Power User did not complete"), gave_up
 assert report["personas"]["low-vision"] == {"completed": False, "steps_taken": 2, "outcome": "abandoned",
                                             "quote": "low-vision: where do I sign in?"}
 assert report["personas"]["power-user"]["quote"] == "power-user: did it work?"
