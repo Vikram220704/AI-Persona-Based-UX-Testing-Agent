@@ -74,10 +74,16 @@ class Quote(BaseModel):
     step: int = Field(description="step whose thought is the most telling one for this persona")
 
 
+class Reword(BaseModel):
+    finding_id: str
+    issue: str = Field(description="one neutral sentence about the site, not in any one persona's voice")
+
+
 class Synthesis(BaseModel):
     narrative: str = Field(description="3-6 sentences comparing how the personas experienced the site")
     consensus: list[Consensus] = Field(description="the same underlying issue hit by two or more personas")
     quotes: list[Quote]
+    neutral: list[Reword] = Field(default_factory=list, description="a rewording of each finding shared by several personas")
 
 
 _next_request: dict[str, float] = {}  # model -> earliest time its next request may go
@@ -242,41 +248,52 @@ def merge(findings: list[dict]) -> list[dict]:
             merged.append(dict(f))
         elif f["persona"] != twin["persona"]:
             twin["personas"] = sorted({*twin.get("personas", [twin["persona"]]), f["persona"]})
+    for m in merged:  # "First-Time User did not..." -> "First-Time User and Power User did not..."
+        if "personas" in m:
+            names = " and ".join(PERSONAS[p]["name"] for p in m["personas"])
+            m["issue"] = m["issue"].replace(PERSONAS[m["persona"]]["name"], names)
     return merged
 
 
 def build_report(results: dict[str, dict]) -> dict:
     findings = [f for r in results.values() for f in r["findings"]]
-    owner = {f["id"]: f["persona"] for f in findings}
+    merged = merge(findings)
+    by_id = {m["id"]: m for m in merged}
     personas = {
         pid: {"completed": r["completed"], "steps_taken": len(r["steps"]), "outcome": r["outcome"],
               "quote": next((s["thought"] for s in r["steps"] if s["thought"]), "")}
         for pid, r in results.items()
     }
-    report = {"narrative": "", "consensus": [], "personas": personas, "findings": merge(findings)}
+    report = {"narrative": "", "consensus": [], "personas": personas, "findings": merged}
     try:
         sessions = "\n\n".join(
             f"## {pid} ({PERSONAS[pid]['name']}): outcome={r['outcome']}, steps={len(r['steps'])}\n"
             f"summary: {r['summary']}\n"
             + "\n".join(f"step {s['step_num']} thought: {s['thought']}" for s in r["steps"] if s["thought"])
-            + "\nfindings:\n" + "\n".join(f"{f['id']} [{f['severity']}] step {f['step']}: {f['issue']}" for f in r["findings"])
             for pid, r in results.items()
         )
+        listed = "\n".join(f"{m['id']} [{m['severity']}] ({', '.join(m.get('personas', [m['persona']]))}): {m['issue']}"
+                           for m in merged)
         s = ask(
             "You are a UX research lead. Several AI personas each tried the same shopping journey; their sessions are "
-            "below.\n\n" + sessions + "\n\nWrite a cross-persona narrative (3-6 sentences: who succeeded, who struggled "
-            "and why, what that means for the product). Talk only about the site, never about the personas' automation "
-            "code. List consensus issues: the same underlying problem hit by two or more personas, citing their "
-            "finding ids. For each persona pick the step whose thought is the most telling, in-character quote about "
-            "the site.",
+            "below.\n\n" + sessions + "\n\nFindings (id [severity] (personas): issue):\n" + listed + "\n\n"
+            "Write a cross-persona narrative (3-6 sentences: who succeeded, who struggled and why, what that means for "
+            "the product). Talk only about the site, never about the personas' automation code. List consensus "
+            "issues: the same underlying problem about the site found by two or more personas, citing the finding "
+            "ids above; list none rather than a stretch. For each persona pick the step whose thought is the most "
+            "telling, in-character quote about the site. For each finding listed with several personas, give a "
+            "neutral rewording.",
             Synthesis,
         )
         report["narrative"] = s.narrative
         for c in s.consensus:
-            ids = [i for i in dict.fromkeys(c.finding_ids) if i in owner]
-            who = sorted({owner[i] for i in ids})
+            ids = [i for i in dict.fromkeys(c.finding_ids) if i in by_id]
+            who = sorted({p for i in ids for p in by_id[i].get("personas", [by_id[i]["persona"]])})
             if len(who) > 1:
                 report["consensus"].append({"issue": c.issue, "severity": c.severity, "personas": who, "finding_ids": ids})
+        for r in s.neutral:
+            if "personas" in by_id.get(r.finding_id, {}):
+                by_id[r.finding_id]["issue"] = r.issue
         for q in s.quotes:
             thought = next((st["thought"] for st in results.get(q.persona, {"steps": []})["steps"] if st["step_num"] == q.step), "")
             if thought:
@@ -328,7 +345,7 @@ def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_di
             result["findings"] = mine
             write_json(run_dir / f"persona_{persona}.json", {"persona": persona, "url": url, **result})
             emit({"event": "persona_complete", "persona": persona, "completed": result["completed"],
-                  "steps_taken": len(result["steps"])})
+                  "outcome": result["outcome"], "steps_taken": len(result["steps"])})
             return {"results": {persona: result}}
 
         return node
@@ -384,7 +401,7 @@ def run(run_id: str, url: str, personas: list[str], on_event=lambda e: None, jou
             events.flush()
             on_event(event)
 
-        emit({"event": "run_started", "url": url, "personas": personas})
+        emit({"event": "run_started", "url": url, "personas": personas, "journey": journey})
         results = {}
         try:
             results = build_graph(run_id, url, journey, personas, run_dir, emit).invoke({"results": {}})["results"]
