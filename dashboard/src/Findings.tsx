@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Shot } from './Shot'
-import { PERSONA_IDS, SEVERITIES, findingPersonas, personaName, personaShort } from './types'
+import { PERSONA_IDS, SEVERITIES, findingPersonas, personaName, personaShort, plural } from './types'
 import type { Finding, Severity, StepRef } from './types'
 
 const SEVERITY_STYLE: Record<Severity, string> = {
@@ -28,20 +28,29 @@ export const PersonaTags = ({ ids }: { ids: string[] }) => (
   </span>
 )
 
-export function Findings({ findings, merged, running, started, filter, onFilter, canShow, onShowStep }: {
+export function Findings(props: {
   findings: Finding[]
   merged: boolean
   running: boolean
   started: boolean
   filter: string | null
   onFilter: (persona: string | null) => void
+  highlight: { ids: string[]; issue: string } | null
+  onClearHighlight: () => void
   canShow: (ref: StepRef) => boolean
   onShowStep: (ref: StepRef) => void
 }) {
+  const { findings, merged, running, started, filter, onFilter, highlight, onClearHighlight, canShow, onShowStep } = props
   const [open, setOpen] = useState<string | null>(null)
+  const marked = new Set(filter ? [] : highlight?.ids)
   const visible = findings
     .filter((f) => !filter || findingPersonas(f).includes(filter))
-    .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.step - b.step)
+    .sort(
+      (a, b) =>
+        Number(marked.has(b.id)) - Number(marked.has(a.id)) ||
+        SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) ||
+        a.step - b.step,
+    )
   const counts = SEVERITIES.map((s) => [s, visible.filter((f) => f.severity === s).length] as const).filter(
     ([, n]) => n > 0,
   )
@@ -78,6 +87,18 @@ export function Findings({ findings, merged, running, started, filter, onFilter,
         </div>
       )}
 
+      {marked.size > 0 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-notice-wash px-3 py-2">
+          <p className="text-sm wrap-break-word" role="status">
+            <span className="font-bold">Highlighted at the top:</span>{' '}
+            {marked.size === 1 ? 'the finding' : `the ${plural(marked.size, 'finding')}`} behind the shared problem “{highlight?.issue}”.
+          </p>
+          <button type="button" className="btn-text text-sm" onClick={onClearHighlight}>
+            Clear
+          </button>
+        </div>
+      )}
+
       {visible.length === 0 ? (
         <p className="bg-paper-2 p-6 text-muted">
           {filter && findings.length > 0
@@ -107,7 +128,7 @@ export function Findings({ findings, merged, running, started, filter, onFilter,
                 const who = findingPersonas(f)
                 return (
                   <Fragment key={f.id}>
-                    <tr className="border-t border-rule align-top">
+                    <tr className={`border-t border-rule align-top ${marked.has(f.id) ? 'bg-notice-wash' : ''}`}>
                       <td className="px-3 py-2">
                         <SeverityTag severity={f.severity} />
                       </td>
@@ -120,7 +141,7 @@ export function Findings({ findings, merged, running, started, filter, onFilter,
                           className="flex min-h-10 w-full cursor-pointer items-start gap-2 py-1 text-left hover:underline"
                         >
                           <Chevron open={expanded} />
-                          <span>{f.issue}</span>
+                          <span className="min-w-0 wrap-anywhere">{f.issue}</span>
                         </button>
                         <span className="flex flex-wrap items-center gap-2 pb-2 pl-6 text-sm text-muted md:hidden">
                           <PersonaTags ids={who} /> {f.category}

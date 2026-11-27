@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Shot } from './Shot'
 import { PERSONAS, PERSONA_IDS, personaName, plural } from './types'
 import type { Conn, PersonaRun, PersonaStatus, Run, RunListItem, Step, StepRef } from './types'
@@ -11,6 +11,7 @@ interface Props {
   pinned: StepRef | null
   onPin: (ref: StepRef | null) => void
   onOpenRun: (runId: string) => void
+  onReplay: () => void
 }
 
 export const streaming = (c: Conn) => c === 'starting' || c === 'connecting' || c === 'live' || c === 'reconnecting'
@@ -42,7 +43,9 @@ export function Feed(props: Props) {
 function Viewer({ run, conn, shown, pinned, onPin }: Props & { shown: Step }) {
   const steps = run.byPersona[shown.persona]?.steps ?? []
   const index = steps.findIndex((s) => s.step_num === shown.step_num)
-  const live = !pinned && conn === 'live'
+  const following = !pinned && conn === 'live'
+  const live = following && run.byPersona[shown.persona]?.status === 'running'
+  const starting = following ? run.personas.find((id) => id !== shown.persona && run.byPersona[id]?.status === 'running') : undefined
   const label = `${personaName(shown.persona)}, step ${shown.step_num}`
   const long = shown.thought.length > 220
 
@@ -87,11 +90,19 @@ function Viewer({ run, conn, shown, pinned, onPin }: Props & { shown: Step }) {
               className={`seg ${on ? 'seg-on' : ''}`}
             >
               {personaName(id)}
-              <span className="num seg-count">{count === 0 ? 'no steps yet' : plural(count, 'step')}</span>
+              <span className="num seg-count">
+                {count > 0 ? plural(count, 'step') : streaming(conn) ? 'no steps yet' : 'no steps'}
+              </span>
             </button>
           )
         })}
       </div>
+
+      {starting && (
+        <p className="bg-paper-2 px-3 py-2 text-sm font-bold text-ink-2" role="status">
+          Starting the {personaName(starting).toLowerCase()}. Their first step appears here when it arrives.
+        </p>
+      )}
 
       <article
         key={`${shown.persona}-${shown.step_num}`}
@@ -110,18 +121,23 @@ function Viewer({ run, conn, shown, pinned, onPin }: Props & { shown: Step }) {
               Step {shown.step_num} of {steps.length}
             </span>
             {live && <span className="font-bold text-accent">Live</span>}
+            {live && <Since key={`${shown.persona}-${shown.step_num}`} />}
           </p>
-          <blockquote
-            className={`caption max-w-[40rem] ${
-              !shown.screenshot ? 'px-5 py-4 text-2xl' : long ? 'px-4 py-3 text-lg' : 'px-4 py-3 text-xl'
-            }`}
-          >
-            <p>“{shown.thought}”</p>
-          </blockquote>
+          {shown.thought.trim() ? (
+            <blockquote
+              className={`caption max-w-[40rem] wrap-break-word ${
+                !shown.screenshot ? 'px-5 py-4 text-2xl' : long ? 'px-4 py-3 text-lg' : 'px-4 py-3 text-xl'
+              }`}
+            >
+              <p>“{shown.thought}”</p>
+            </blockquote>
+          ) : (
+            <p className="max-w-[40rem] bg-paper-2 px-4 py-3 text-muted">The persona did not think aloud at this step.</p>
+          )}
           {!shown.screenshot && <p className="text-sm text-muted">No screenshot was taken at this step.</p>}
           <p className="text-sm">
             <span className="text-muted">Action </span>
-            <code className="break-words">{shown.action}</code>
+            <code className="wrap-anywhere">{shown.action}</code>
           </p>
         </div>
       </article>
@@ -177,7 +193,9 @@ function Filmstrip({ steps, shown, ended, onPin }: {
               className={`tile flex w-full flex-col border-2 bg-paper text-left ${on ? 'border-accent' : 'border-ink'}`}
             >
               <Shot src={s.screenshot} alt="" />
-              <span className="flex-1 border-y-2 border-ink bg-caption px-2 py-1.5 text-sm">“{snippet(s.thought)}”</span>
+              <span className="flex-1 border-y-2 border-ink bg-caption px-2 py-1.5 text-sm wrap-anywhere">
+                {s.thought.trim() ? `“${snippet(s.thought)}”` : <span className="text-muted">No thought aloud</span>}
+              </span>
               <span className="num px-2 py-1.5 text-xs font-bold">Step {s.step_num}</span>
             </button>
           </li>
@@ -196,7 +214,19 @@ function Filmstrip({ steps, shown, ended, onPin }: {
   )
 }
 
-function Placeholder({ run, conn, history, onOpenRun }: Props) {
+// Steps on the free tier can be 10 to 30 seconds apart; a ticking count shows the run has not stalled.
+function Since() {
+  const [start] = useState(Date.now)
+  const [now, setNow] = useState(start)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const s = Math.floor((now - start) / 1000)
+  return s < 5 ? null : <span className="num text-muted">{s}s since this step, next one on its way</span>
+}
+
+function Placeholder({ run, conn, history, onOpenRun, onReplay }: Props) {
   if (streaming(conn)) {
     return (
       <div className="grid items-start gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" aria-busy="true">
@@ -214,13 +244,23 @@ function Placeholder({ run, conn, history, onOpenRun }: Props) {
 
   if (run.runId) return <p className="bg-paper-2 p-6 text-muted">This run ended before any steps arrived.</p>
 
-  const recent = [...history].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 5)
+  const recent = [...history]
+    .filter((r) => r.run_id && r.url)
+    .sort((a, b) => (b.started_at ?? '').localeCompare(a.started_at ?? ''))
+    .slice(0, 5)
   return (
     <div className="flex flex-col gap-5 bg-paper-2 p-6">
       <p className="max-w-[52ch] text-lg">
-        Start a test to watch each persona shop the site and think aloud at every step. Replay the demo run if no
-        Gemini key is set up.
+        Start a test to watch each persona shop the site and think aloud at every step.
       </p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <button type="button" className="btn btn-line" onClick={onReplay}>
+          Replay demo run
+        </button>
+        <p className="max-w-[52ch] text-sm text-ink-2">
+          All three personas on Sauce Demo, replayed at live pace. No Gemini key needed.
+        </p>
+      </div>
       {recent.length > 0 && (
         <div>
           <h3 className="mb-2 text-base font-bold">Earlier runs</h3>
@@ -230,7 +270,7 @@ function Placeholder({ run, conn, history, onOpenRun }: Props) {
                 <span className="min-w-0">
                   <span className="break-all">{r.url}</span>{' '}
                   <span className="text-sm text-muted">
-                    {formatDate(r.started_at)}, {r.status}
+                    {[r.started_at && formatDate(r.started_at), r.status].filter(Boolean).join(', ')}
                   </span>
                 </span>
                 <button type="button" className="btn-text" onClick={() => onOpenRun(r.run_id)}>
@@ -306,7 +346,7 @@ export function Outcome({ status }: { status: PersonaStatus }) {
   )
 }
 
-function snippet(s: string, max = 80) {
+export function snippet(s: string, max = 80) {
   if (s.length <= max) return s
   const cut = s.lastIndexOf(' ', max)
   return `${s.slice(0, cut > max / 2 ? cut : max).trimEnd()}…`

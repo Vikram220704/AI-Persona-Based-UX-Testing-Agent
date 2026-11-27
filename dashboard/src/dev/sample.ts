@@ -69,8 +69,8 @@ function build(): RunEvent[] {
       narrative:
         'Two of three personas finished the purchase. The power user was done in 6 steps; the first-time user took 12, slowed by unclear feedback after adding to cart and a vague form error. The low-vision user abandoned at step 8 because focus was invisible and the cart had no label.\n\nThe shared problem is feedback: all three personas were unsure whether Add to cart worked.',
       consensus: [
-        { issue: 'No clear confirmation after Add to cart', severity: 'high', personas: ['first-time', 'low-vision', 'power-user'], finding_ids: ['f-001', 'f-005', 'f-006'] },
-        { issue: 'Checkout form errors and fields are hard to work with', severity: 'medium', personas: ['first-time', 'power-user'], finding_ids: ['f-002', 'f-007'] },
+        { issue: 'No clear confirmation after Add to cart', severity: 'high', personas: ['first-time', 'low-vision', 'power-user'], finding_ids: ['m-002'] },
+        { issue: 'Checkout form errors and fields are hard to work with', severity: 'medium', personas: ['first-time', 'power-user'], finding_ids: ['m-003', 'm-006'] },
       ],
       personas: {
         'first-time': { completed: true, steps_taken: 12, outcome: 'completed', quote: 'Did that work? The button now says Remove but nothing else told me.' },
@@ -92,6 +92,94 @@ function build(): RunEvent[] {
   return events
 }
 
-export const sampleEvents = build()
-// Index of the low-vision user's 5th step: a mid-run moment with one persona done.
-export const midpoint = sampleEvents.findIndex((e) => e.event === 'step' && e.persona === 'low-vision' && e.step_num === 5) + 1
+const LONG =
+  'I have read the whole page twice now. There is a heading, a grid of six products, each with a name, a paragraph of description, a price and a button. The descriptions are long and full of jokes I do not get, like carry.allTheThings() with the sleek streamlined Sly Pack. I am not sure which of these is the cheapest or whether shipping is extra, and nothing on this page tells me what happens after I press the button. I will try the first one and see what changes, but I am worried I will have to start again if it goes wrong.'
+const UNBROKEN = 'https://www.saucedemo.com/inventory-item.html?id=4&utm_source=persona_test&utm_campaign=very_long_unbroken_parameter_value_that_never_wraps'
+
+// Edge cases: 30 steps per persona, very long thoughts and issues, a broken screenshot, a persona error,
+// a timeout, and a persona with no findings.
+function stress(): RunEvent[] {
+  const S = 'run_stress'
+  const ids = ['first-time', 'low-vision', 'power-user']
+  const events: RunEvent[] = [{ event: 'run_started', run_id: S, url: UNBROKEN, personas: ids, journey: 'full' }]
+  const steps = { 'first-time': 30, 'low-vision': 30, 'power-user': 3 } as Record<string, number>
+  const outcome = { 'first-time': 'completed', 'low-vision': 'timeout', 'power-user': 'error' } as const
+  const findings: Finding[] = [
+    { id: 's-001', step: 4, screenshot: shot(4), severity: 'critical', persona: 'first-time', category: 'usability', issue: `The product page link ${UNBROKEN} is shown as raw text, so I could not tell it was a link at all.` },
+    { id: 's-002', step: 9, screenshot: '/api/screenshots/run_stress/missing.jpg', severity: 'high', persona: 'first-time', category: 'content', issue: LONG },
+    { id: 's-003', step: 2, screenshot: null, severity: 'low', persona: 'power-user', category: 'performance', issue: 'Login took a noticeable moment.' },
+  ]
+  for (const p of ids) {
+    events.push({ event: 'persona_started', run_id: S, persona: p })
+    for (let n = 1; n <= steps[p]; n++) {
+      const thought = n % 13 === 0 ? '' : n % 7 === 0 ? LONG : n % 11 === 0 ? `Opening ${UNBROKEN}` : journeys[p][(n - 1) % journeys[p].length][1]
+      const screenshot = n === 9 ? '/api/screenshots/run_stress/missing.jpg' : shot(((n - 1) % 8) + 1)
+      events.push({ event: 'step', run_id: S, persona: p, step_num: n, action: journeys[p][(n - 1) % journeys[p].length][0], thought, screenshot })
+      for (const f of findings.filter((f) => f.persona === p && f.step === n)) events.push({ event: 'finding', run_id: S, finding: f })
+    }
+    if (p === 'power-user') events.push({ event: 'error', run_id: S, message: `power-user: TimeoutError: Page.navigate timed out after 30000ms while loading ${UNBROKEN}` })
+    events.push({ event: 'persona_complete', run_id: S, persona: p, completed: p === 'first-time', steps_taken: steps[p], outcome: outcome[p as keyof typeof outcome] })
+  }
+  events.push({
+    event: 'report',
+    run_id: S,
+    report: {
+      narrative: `${LONG}\n\n${LONG}`,
+      consensus: [{ issue: LONG, severity: 'critical', personas: ids, finding_ids: ['s-001', 's-002'] }],
+      personas: Object.fromEntries(ids.map((p) => [p, { completed: p === 'first-time', steps_taken: steps[p], outcome: outcome[p as keyof typeof outcome], quote: LONG }])),
+      findings,
+    },
+  })
+  events.push({ event: 'run_complete', run_id: S, summary: { personas: 3, findings: 3 } })
+  return events
+}
+
+// The quiet path: short journey, no findings, no shared problems, one persona errored before any step.
+function bare(): RunEvent[] {
+  const B = 'run_bare'
+  const [a, b] = [journeys['first-time'][1], journeys['power-user'][0]]
+  return [
+    { event: 'run_started', run_id: B, url: 'https://www.saucedemo.com', personas: ['first-time', 'low-vision', 'power-user'], journey: 'short' },
+    { event: 'persona_started', run_id: B, persona: 'first-time' },
+    { event: 'step', run_id: B, persona: 'first-time', step_num: 1, action: a[0], thought: a[1], screenshot: shot(1) },
+    { event: 'step', run_id: B, persona: 'first-time', step_num: 2, action: 'Click Add to cart', thought: 'Added. That was easy.', screenshot: shot(2) },
+    { event: 'persona_complete', run_id: B, persona: 'first-time', completed: true, steps_taken: 2, outcome: 'completed' },
+    { event: 'persona_started', run_id: B, persona: 'low-vision' },
+    { event: 'error', run_id: B, message: 'low-vision: browser failed to start' },
+    { event: 'persona_complete', run_id: B, persona: 'low-vision', completed: false, steps_taken: 0, outcome: 'error' },
+    { event: 'persona_started', run_id: B, persona: 'power-user' },
+    { event: 'step', run_id: B, persona: 'power-user', step_num: 1, action: b[0], thought: b[1], screenshot: shot(1) },
+    { event: 'persona_complete', run_id: B, persona: 'power-user', completed: true, steps_taken: 1, outcome: 'completed' },
+    {
+      event: 'report',
+      run_id: B,
+      report: {
+        narrative: 'Two of three personas added a product to the cart without friction. The low-vision persona could not start.',
+        consensus: [],
+        personas: {
+          'first-time': { completed: true, steps_taken: 2, outcome: 'completed', quote: 'Added. That was easy.' },
+          'low-vision': { completed: false, steps_taken: 0, outcome: 'error', quote: '' },
+          'power-user': { completed: true, steps_taken: 1, outcome: 'completed', quote: b[1] },
+        },
+        findings: [],
+      },
+    },
+    { event: 'run_complete', run_id: B, summary: { personas: 3, findings: 0 } },
+  ]
+}
+
+const all = build()
+const upTo = (events: RunEvent[], last: (e: RunEvent) => boolean) => events.slice(0, events.findIndex(last) + 1)
+const stressed = stress()
+
+export const samples: Record<string, { events: RunEvent[]; conn: 'live' | 'done' }> = {
+  all: { events: all, conn: 'done' },
+  // The low-vision user's 5th step: a mid-run moment with one persona done.
+  mid: { events: upTo(all, (e) => e.event === 'step' && e.persona === 'low-vision' && e.step_num === 5), conn: 'live' },
+  // Every persona done, the report not in yet.
+  writing: { events: all.slice(0, all.findIndex((e) => e.event === 'report')), conn: 'live' },
+  stress: { events: stressed, conn: 'done' },
+  // A new persona has started but sent no step yet.
+  starting: { events: upTo(stressed, (e) => e.event === 'persona_started' && e.persona === 'power-user'), conn: 'live' },
+  bare: { events: bare(), conn: 'done' },
+}
