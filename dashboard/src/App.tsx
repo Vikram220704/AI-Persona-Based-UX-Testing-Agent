@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
+import { CompareView } from './Compare'
 import { Feed, Idle, snippet } from './Feed'
 import { Findings } from './Findings'
 import { ReportView } from './Report'
@@ -327,6 +328,7 @@ export default function App() {
       </header>
 
       <StatusBar run={run} conn={conn} onReset={reset} />
+      <SectionNav run={run} busy={busy} />
 
       <main id="main" className="mx-auto flex max-w-page flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
         {notice && (
@@ -363,9 +365,14 @@ export default function App() {
         )}
 
         {!run.runId && !busy ? (
-          <Idle history={history} onOpenRun={watch} onReplay={() => start(true)} />
+          <>
+            <Idle history={history} onOpenRun={watch} onReplay={() => start(true)} />
+            <CompareView history={history} />
+          </>
         ) : (
           <>
+            <Pipeline run={run} busy={busy} />
+            <SummaryKPIs run={run} />
             <Feed
               run={run}
               conn={conn}
@@ -375,21 +382,39 @@ export default function App() {
             />
             <ReportView run={run} running={busy} onShowFindings={showFindings} />
             {run.runId && (
-              <Findings
-                key={run.runId}
-                findings={run.findings}
-                aiReviews={run.aiReviews}
-                aiReviewError={run.aiReviewError}
-                merged={!!run.report}
-                running={busy}
-                runId={run.runId}
-                filter={filter}
-                onFilter={filterFindings}
-                highlight={highlight}
-                onClearHighlight={() => setHighlight(null)}
-                canShow={(ref) => !!findStep(ref)}
-                onShowStep={showStep}
-              />
+              <>
+                <Findings
+                  key={run.runId}
+                  findings={run.findings}
+                  aiReviews={run.aiReviews}
+                  aiReviewError={run.aiReviewError}
+                  merged={!!run.report}
+                  running={busy}
+                  runId={run.runId}
+                  filter={filter}
+                  onFilter={filterFindings}
+                  highlight={highlight}
+                  onClearHighlight={() => setHighlight(null)}
+                  canShow={(ref) => !!findStep(ref)}
+                  onShowStep={showStep}
+                />
+                {run.complete && run.findings.length > 0 && (
+                  <section id="export-h" className="flex flex-col gap-4">
+                    <h2 className="text-lg font-bold">Export &amp; Compare</h2>
+                    <div className="flex flex-wrap gap-3">
+                      <a href={`/api/runs/${encodeURIComponent(run.runId)}/export?fmt=csv`}
+                         className="btn btn-line" download>
+                        Export CSV
+                      </a>
+                      <a href={`/api/runs/${encodeURIComponent(run.runId)}/export?fmt=json`}
+                         className="btn btn-line" download>
+                        Export Jira JSON
+                      </a>
+                    </div>
+                    <CompareView history={history} />
+                  </section>
+                )}
+              </>
             )}
           </>
         )}
@@ -425,6 +450,110 @@ function StatusBar({ run, conn, onReset }: { run: Run; conn: Conn; onReset: () =
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+function SectionNav({ run, busy }: { run: Run; busy: boolean }) {
+  if (!run.runId && !busy) return null
+  const hasReport = !!run.report
+  const hasFindings = run.findings.length > 0
+
+  const items: { id: string; label: string; enabled: boolean }[] = [
+    { id: 'now-h', label: 'Replay', enabled: true },
+    { id: 'report-h', label: 'Report', enabled: hasReport },
+    { id: 'findings-h', label: 'Review', enabled: hasFindings },
+    { id: 'export-h', label: 'Export', enabled: run.complete && hasFindings },
+  ]
+
+  return (
+    <nav aria-label="Sections" className="sticky top-0 z-30 border-b border-rule bg-paper/95 backdrop-blur-sm">
+      <div className="mx-auto flex max-w-page items-center gap-1 px-4 py-1.5 md:px-8">
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            disabled={!item.enabled}
+            onClick={() => document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="rounded-sm px-3 py-1.5 text-sm font-bold transition-colors enabled:cursor-pointer enabled:hover:bg-paper-2 disabled:text-muted"
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </nav>
+  )
+}
+
+type PipelinePhase = 'waiting' | 'running' | 'done' | 'error'
+
+function Pipeline({ run, busy }: { run: Run; busy: boolean }) {
+  if (!run.runId && !busy) return null
+
+  const phases: { label: string; status: PipelinePhase }[] = [
+    ...run.personas.map((id) => {
+      const pr = run.byPersona[id]
+      let status: PipelinePhase = 'waiting'
+      if (pr?.status === 'running') status = 'running'
+      else if (pr?.status === 'error') status = 'error'
+      else if (pr && pr.status !== 'waiting') status = 'done'
+      return { label: personaName(id), status }
+    }),
+    { label: 'Report', status: run.report ? 'done' : run.personas.every((id) => { const s = run.byPersona[id]?.status; return s && s !== 'waiting' && s !== 'running' }) ? 'running' : 'waiting' },
+    { label: 'AI Review', status: run.aiReviews ? 'done' : run.report && !run.complete ? 'running' : 'waiting' },
+  ]
+
+  return (
+    <div className="enter flex flex-wrap items-center gap-2" role="status" aria-label="Pipeline progress">
+      {phases.map((phase, i) => (
+        <div key={i} className="flex items-center gap-2">
+          {i > 0 && <span className="text-rule" aria-hidden="true">&rarr;</span>}
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold ${
+            phase.status === 'done' ? 'bg-success/15 text-success'
+            : phase.status === 'running' ? 'bg-accent/15 text-accent pipeline-pulse'
+            : phase.status === 'error' ? 'bg-error/15 text-error'
+            : 'bg-paper-3 text-muted'
+          }`}>
+            {phase.status === 'done' && <span aria-hidden="true">&#10003;</span>}
+            {phase.status === 'running' && <span className="inline-block h-2 w-2 rounded-full bg-current" aria-hidden="true" />}
+            {phase.status === 'error' && <span aria-hidden="true">&#10007;</span>}
+            {phase.label}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function SummaryKPIs({ run }: { run: Run }) {
+  if (!run.complete || !run.report) return null
+  const report = run.report
+  const ids = run.personas.filter((id) => report.personas[id])
+  const completed = ids.filter((id) => report.personas[id].completed).length
+  const total = ids.length
+  const avgSteps = ids.length > 0
+    ? Math.round(ids.reduce((sum, id) => sum + report.personas[id].steps_taken, 0) / ids.length)
+    : 0
+  const critical = run.findings.filter((f) => f.severity === 'critical').length
+  const high = run.findings.filter((f) => f.severity === 'high').length
+  const confirmed = run.aiReviews ? Object.values(run.aiReviews).filter((r) => r.verdict === 'confirmed').length : 0
+
+  const cards: { label: string; value: string; detail: string; accent?: string }[] = [
+    { label: 'Completion', value: `${completed}/${total}`, detail: `${completed} of ${total} personas finished`, accent: completed === total ? 'border-success' : 'border-error' },
+    { label: 'Avg Steps', value: String(avgSteps), detail: 'steps per persona on average' },
+    { label: 'Findings', value: String(run.findings.length), detail: `${critical} critical, ${high} high`, accent: critical > 0 ? 'border-error' : '' },
+    { label: 'AI Confirmed', value: String(confirmed), detail: `of ${run.findings.length} reviewed by AI`, accent: confirmed > 0 ? 'border-success' : '' },
+  ]
+
+  return (
+    <div className="enter grid grid-cols-2 gap-3 md:grid-cols-4">
+      {cards.map((c) => (
+        <div key={c.label} className={`border-2 border-ink bg-paper p-4 ${c.accent ? `border-l-4 ${c.accent}` : ''}`}>
+          <p className="text-sm font-bold text-ink-2">{c.label}</p>
+          <p className="num mt-1 text-2xl font-bold">{c.value}</p>
+          <p className="mt-0.5 text-sm text-muted">{c.detail}</p>
+        </div>
+      ))}
     </div>
   )
 }

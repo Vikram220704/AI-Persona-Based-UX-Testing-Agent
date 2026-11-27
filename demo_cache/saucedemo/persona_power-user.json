@@ -66,7 +66,8 @@
       "severity": "critical",
       "persona": "power-user",
       "category": "usability",
-      "friction_code": null
+      "friction_code": null,
+      "suggested_fix": "Consolidate the shipping and overview information onto a single page to reduce navigation steps."
     },
     {
       "id": "f-013",
@@ -76,7 +77,8 @@
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Enable a quick-add feature or direct checkout option from the product listing."
     },
     {
       "id": "f-014",
@@ -86,7 +88,8 @@
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Combine the cart review into the checkout payment stage."
     },
     {
       "id": "f-015",
@@ -96,7 +99,8 @@
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Use a progressive form or single-page checkout process to reduce user effort."
     },
     {
       "id": "f-016",
@@ -106,7 +110,8 @@
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation",
-      "friction_code": "F6"
+      "friction_code": "F6",
+      "suggested_fix": "Add a toast notification or immediate visual change upon clicking 'Add to cart'."
     }
   ]
 }

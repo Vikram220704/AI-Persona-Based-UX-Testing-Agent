@@ -93,12 +93,15 @@ PERSONAS = {
 
 TASKS = {
     "full": (
-        "Open {url}. Log in with username standard_user and password secret_sauce, browse the products, add a "
-        "product to the cart, go through checkout (any first name, last name and postal code) and finish the order. "
-        "The journey is complete only when you see the order confirmation page."
+        "Open {url}. If the site requires login, look for a login/register page and use any provided demo "
+        "credentials shown on the page (e.g. a hint, placeholder, or list of users). If the site is saucedemo.com, "
+        "use username standard_user and password secret_sauce. Otherwise, register a new account with a fake email "
+        "if needed. Then browse the products, add a product to the cart, go through checkout (use any name, address, "
+        "email) and finish the order. The journey is complete only when you see the order confirmation page."
     ),
     "short": (
-        "Open {url}. Log in with username standard_user and password secret_sauce, browse the products and add a "
+        "Open {url}. If the site requires login, look for demo credentials on the page or register. If the site is "
+        "saucedemo.com, use username standard_user and password secret_sauce. Then browse the products and add a "
         "product to the cart. The journey is complete only when you see the product in the cart."
     ),
 }

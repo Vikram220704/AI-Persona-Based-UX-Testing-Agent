@@ -30,7 +30,8 @@
       "severity": "critical",
       "persona": "low-vision",
       "category": "accessibility",
-      "friction_code": "F1"
+      "friction_code": "F1",
+      "suggested_fix": "Ensure all interactive product buttons are in the natural tab order."
     },
     {
       "id": "f-012",
@@ -40,7 +41,8 @@
       "severity": "critical",
       "persona": "power-user",
       "category": "usability",
-      "friction_code": null
+      "friction_code": null,
+      "suggested_fix": "Consolidate the shipping and overview information onto a single page to reduce navigation steps."
     },
     {
       "id": "f-009",
@@ -50,7 +52,8 @@
       "severity": "high",
       "persona": "low-vision",
       "category": "accessibility",
-      "friction_code": "F1"
+      "friction_code": "F1",
+      "suggested_fix": "Implement a high-contrast focus ring around inputs and buttons when active."
     },
     {
       "id": "f-010",
@@ -60,7 +63,8 @@
       "severity": "high",
       "persona": "low-vision",
       "category": "accessibility",
-      "friction_code": null
+      "friction_code": null,
+      "suggested_fix": "Increase contrast for all body text to meet a minimum 4.5:1 ratio."
     },
     {
       "id": "f-001",
@@ -70,7 +74,8 @@
       "severity": "medium",
       "persona": "first-time",
       "category": "navigation",
-      "friction_code": "F2"
+      "friction_code": "F2",
+      "suggested_fix": "Ensure the entire cart icon container is clearly defined as the active link area."
     },
     {
       "id": "f-002",
@@ -80,7 +85,8 @@
       "severity": "medium",
       "persona": "first-time",
       "category": "usability",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Optimize button responsiveness to ensure click events are registered instantly."
     },
     {
       "id": "f-011",
@@ -90,7 +96,8 @@
       "severity": "medium",
       "persona": "low-vision",
       "category": "accessibility",
-      "friction_code": "F2"
+      "friction_code": "F2",
+      "suggested_fix": "Add an aria-label to the shopping cart icon to identify it for screen readers."
     },
     {
       "id": "f-013",
@@ -100,7 +107,8 @@
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Enable a quick-add feature or direct checkout option from the product listing."
     },
     {
       "id": "f-014",
@@ -110,7 +118,8 @@
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Combine the cart review into the checkout payment stage."
     },
     {
       "id": "f-015",
@@ -120,7 +129,8 @@
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Use a progressive form or single-page checkout process to reduce user effort."
     },
     {
       "id": "f-016",
@@ -130,7 +140,8 @@
       "severity": "medium",
       "persona": "power-user",
       "category": "navigation",
-      "friction_code": "F6"
+      "friction_code": "F6",
+      "suggested_fix": "Add a toast notification or immediate visual change upon clicking 'Add to cart'."
     },
     {
       "id": "f-003",
@@ -140,7 +151,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "content",
-      "friction_code": "F2"
+      "friction_code": "F2",
+      "suggested_fix": "Replace technical jargon with plain, descriptive language in all product descriptions."
     },
     {
       "id": "f-004",
@@ -150,7 +162,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "content",
-      "friction_code": "F6"
+      "friction_code": "F6",
+      "suggested_fix": "Display a confirmation banner or update button state to indicate success."
     },
     {
       "id": "f-005",
@@ -160,7 +173,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "content",
-      "friction_code": "F2"
+      "friction_code": "F2",
+      "suggested_fix": "Label payment methods with recognizable names like 'Credit Card Ending in 3133'."
     },
     {
       "id": "f-006",
@@ -170,7 +184,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "usability",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Ensure the password field accepts input immediately upon focus."
     },
     {
       "id": "f-007",
@@ -180,7 +195,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "usability",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Remove any requirements that force the user to re-enter form data."
     }
   ],
   "ai_reviews": [

@@ -1,7 +1,7 @@
 import { Outcome, snippet } from './Feed'
 import { PersonaTags, SeverityTag } from './Findings'
-import { personaName, plural } from './types'
-import type { Run } from './types'
+import { SEVERITIES, personaName, personaShort, plural } from './types'
+import type { Finding, Run } from './types'
 
 export function ReportView({ run, running, onShowFindings }: {
   run: Run
@@ -114,6 +114,140 @@ export function ReportView({ run, running, onShowFindings }: {
           </ul>
         </div>
       </div>
+
+      <JourneyHeatmap run={run} />
     </section>
+  )
+}
+
+const HEAT_STYLE = [
+  'bg-[oklch(95%_0.005_240)]',
+  'bg-[oklch(88%_0.06_90)]',
+  'bg-[oklch(74%_0.14_60)]',
+  'bg-[oklch(55%_0.19_30)]',
+]
+const HEAT_LABEL = ['No issues', 'Low friction', 'Moderate friction', 'High friction']
+
+const SEV_LABEL: Record<string, string> = { critical: 'critical', high: 'high', medium: 'medium', low: 'low' }
+
+interface StepInfo { count: number; details: string[] }
+
+const MAX_COLS = 15
+
+interface Bucket { from: number; to: number }
+
+function bucketize(maxStep: number): Bucket[] {
+  if (maxStep <= MAX_COLS) return Array.from({ length: maxStep }, (_, i) => ({ from: i + 1, to: i + 1 }))
+  const size = Math.ceil(maxStep / MAX_COLS)
+  const buckets: Bucket[] = []
+  for (let i = 1; i <= maxStep; i += size) buckets.push({ from: i, to: Math.min(i + size - 1, maxStep) })
+  return buckets
+}
+
+function JourneyHeatmap({ run }: { run: Run }) {
+  const report = run.report
+  if (!report) return null
+  const ids = run.personas.filter((id) => report.personas[id])
+  if (ids.length === 0) return null
+
+  const maxStep = Math.max(1, ...ids.map((id) => report.personas[id].steps_taken))
+  const buckets = bucketize(maxStep)
+
+  const frictionAt: Record<string, Record<number, StepInfo>> = {}
+  for (const id of ids) frictionAt[id] = {}
+  for (const f of run.findings) {
+    const who = f.personas?.length ? f.personas : [f.persona]
+    for (const p of who) {
+      if (!frictionAt[p]) continue
+      if (!frictionAt[p][f.step]) frictionAt[p][f.step] = { count: 0, details: [] }
+      frictionAt[p][f.step].count++
+      frictionAt[p][f.step].details.push(`${SEV_LABEL[f.severity] ?? f.severity}: ${f.issue.length > 60 ? f.issue.slice(0, 57) + '…' : f.issue}`)
+    }
+  }
+
+  const bucketInfo = (id: string, b: Bucket): StepInfo => {
+    const merged: StepInfo = { count: 0, details: [] }
+    for (let s = b.from; s <= b.to; s++) {
+      const info = frictionAt[id][s]
+      if (info) { merged.count += info.count; merged.details.push(...info.details) }
+    }
+    return merged
+  }
+
+  const maxCount = Math.max(1, ...ids.flatMap((id) => buckets.map((b) => bucketInfo(id, b).count)))
+
+  const abandonStep: Record<string, number> = {}
+  for (const id of ids) {
+    const p = report.personas[id]
+    if (p.outcome !== 'completed') abandonStep[id] = p.steps_taken
+  }
+
+  return (
+    <div>
+      <h3 className="mb-2 text-base font-bold">Journey friction heatmap</h3>
+      <div className="mb-3 flex flex-wrap items-center gap-4">
+        <p className="text-sm text-muted">
+          {buckets[0].from === buckets[0].to
+            ? 'Each cell is one step.'
+            : `Steps grouped into ranges of ${buckets[0].to - buckets[0].from + 1}.`}{' '}
+          Color intensity shows how many issues were found.
+        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-label="Legend">
+          {HEAT_STYLE.map((cls, i) => (
+            <span key={i} className="flex items-center gap-1">
+              <span className={`inline-block h-4 w-4 border border-rule ${cls}`} />
+              <span className="text-muted">{HEAT_LABEL[i]}</span>
+            </span>
+          ))}
+          <span className="flex items-center gap-1">
+            <span className="inline-block h-4 w-4 border border-rule ring-2 ring-inset ring-error bg-paper" />
+            <span className="text-muted">Abandoned / timed out</span>
+          </span>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="border-collapse text-sm">
+          <thead>
+            <tr>
+              <th className="px-2 py-1 text-left font-bold">Persona</th>
+              {buckets.map((b) => (
+                <th key={b.from} className="num w-10 px-1 py-1 text-center font-normal text-ink-2">
+                  {b.from === b.to ? b.from : `${b.from}–${b.to}`}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ids.map((id) => (
+              <tr key={id}>
+                <td className="whitespace-nowrap px-2 py-1 font-bold">{personaShort(id)}</td>
+                {buckets.map((b) => {
+                  const info = bucketInfo(id, b)
+                  const count = info.count
+                  const level = count === 0 ? 0 : Math.min(3, Math.ceil((count / maxCount) * 3))
+                  const stepsReached = report.personas[id].steps_taken
+                  const past = b.from > stepsReached
+                  const hasAbandon = abandonStep[id] !== undefined && abandonStep[id] >= b.from && abandonStep[id] <= b.to
+                  const tip = past
+                    ? 'Not reached'
+                    : hasAbandon
+                      ? `${report.personas[id].outcome === 'timeout' ? 'Timed out' : 'Abandoned'} here${count ? ` — ${plural(count, 'finding')}` : ''}`
+                      : count
+                        ? `${plural(count, 'finding')}:\n${info.details.join('\n')}`
+                        : 'No issues'
+                  return (
+                    <td
+                      key={b.from}
+                      className={`w-10 h-7 ${past ? 'bg-paper' : HEAT_STYLE[level]} ${hasAbandon ? 'ring-2 ring-inset ring-error' : ''}`}
+                      title={tip}
+                    />
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   )
 }

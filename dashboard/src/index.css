@@ -147,3 +147,8 @@
 
 @keyframes pulse { to { opacity: 0.55; } }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
+@keyframes pip { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+@layer components {
+  .pipeline-pulse { animation: pip 1.5s var(--ease-out) infinite; }
+}

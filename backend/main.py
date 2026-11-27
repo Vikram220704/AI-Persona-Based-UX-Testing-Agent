@@ -147,3 +147,104 @@ def screenshot(run_id: str, filename: str):
     if not NAME.fullmatch(filename) or path.resolve().parent != folder.resolve() or not path.is_file():
         raise HTTPException(404, "screenshot not found")
     return FileResponse(path)
+
+
+def _run_findings(rid: str) -> list[dict]:
+    path = run_dir(rid)
+    personas = {p.stem.removeprefix("persona_"): read_json(p) for p in path.glob("persona_*.json")}
+    return sorted((f for p in personas.values() for f in p.get("findings", [])),
+                  key=lambda f: agent_run.SEVERITY.index(f["severity"]))
+
+
+@app.get("/api/runs/compare")
+def compare_runs(before: str, after: str):
+    """Side-by-side comparison of two runs: KPI deltas and findings diff."""
+    b_meta, a_meta = read_json(run_dir(before) / "meta.json", {}), read_json(run_dir(after) / "meta.json", {})
+    b_report, a_report = read_json(run_dir(before) / "report.json", {}), read_json(run_dir(after) / "report.json", {})
+    b_findings, a_findings = _run_findings(before), _run_findings(after)
+
+    def kpis(meta, report, findings):
+        personas = report.get("personas", {})
+        completed = sum(1 for p in personas.values() if p.get("completed")) if personas else 0
+        total = len(personas) if personas else len(meta.get("personas", []))
+        steps = [p.get("steps_taken", 0) for p in personas.values()] if personas else []
+        return {
+            "completion_rate": completed / max(total, 1),
+            "total_personas": total,
+            "completed": completed,
+            "avg_steps": round(sum(steps) / max(len(steps), 1), 1),
+            "finding_count": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+        }
+
+    b_issues = {f["issue"].lower().strip() for f in b_findings}
+    a_issues = {f["issue"].lower().strip() for f in a_findings}
+    resolved = [f for f in b_findings if f["issue"].lower().strip() not in a_issues]
+    new = [f for f in a_findings if f["issue"].lower().strip() not in b_issues]
+    persistent = [f for f in a_findings if f["issue"].lower().strip() in b_issues]
+
+    return {
+        "before": {"run_id": before, "meta": b_meta, "kpis": kpis(b_meta, b_report, b_findings)},
+        "after": {"run_id": after, "meta": a_meta, "kpis": kpis(a_meta, a_report, a_findings)},
+        "diff": {"resolved": resolved, "new": new, "persistent": persistent},
+    }
+
+
+@app.get("/api/runs/{run_id}/export")
+def export_findings(run_id: str, fmt: str = "csv"):
+    """Export findings as CSV (default) or JSON for Jira import."""
+    findings = _run_findings(run_id)
+    reviews = read_json(run_dir(run_id) / "reviews.json", {})
+    report = read_json(run_dir(run_id) / "report.json", {})
+    ai_reviews = {r["finding_id"]: r for r in report.get("ai_reviews", [])} if report else {}
+
+    SEVERITY_TO_PRIORITY = {"critical": "Highest", "high": "High", "medium": "Medium", "low": "Low"}
+
+    rows = []
+    for f in findings:
+        r = reviews.get(f["id"])
+        ai = ai_reviews.get(f["id"])
+        fix = f.get("suggested_fix") or (ai["fix"] if ai else "")
+        rows.append({
+            "id": f["id"],
+            "severity": f["severity"],
+            "category": f["category"],
+            "issue": f["issue"],
+            "suggested_fix": fix,
+            "persona": f["persona"],
+            "step": f["step"],
+            "friction_code": f.get("friction_code", ""),
+            "ai_verdict": ai["verdict"] if ai else "",
+            "review_status": r["status"] if r else "pending",
+            "reviewer_notes": r.get("notes", "") if r else "",
+        })
+
+    if fmt == "json":
+        return [{
+            "summary": f"[UX] {row['issue'][:200]}",
+            "description": (
+                f"*Finding:* {row['issue']}\n"
+                f"*Persona:* {row['persona']} (step {row['step']})\n"
+                f"*Category:* {row['category']}\n"
+                f"*AI Verdict:* {row['ai_verdict'] or 'not reviewed'}\n"
+                f"*Friction Code:* {row['friction_code'] or 'none'}\n\n"
+                f"*Suggested Fix:*\n{row['suggested_fix'] or 'No suggestion'}\n\n"
+                f"*Reviewer Notes:* {row['reviewer_notes'] or 'none'}"
+            ),
+            "issuetype": {"name": "Bug"},
+            "priority": {"name": SEVERITY_TO_PRIORITY.get(row["severity"], "Medium")},
+            "labels": ["ux-testing", f"persona-{row['persona']}", row["category"]],
+        } for row in rows]
+
+    import csv
+    import io
+    from fastapi.responses import StreamingResponse
+    buf = io.StringIO()
+    if rows:
+        w = csv.DictWriter(buf, fieldnames=rows[0].keys())
+        w.writeheader()
+        w.writerows(rows)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="text/csv",
+                             headers={"Content-Disposition": f"attachment; filename={run_id}_findings.csv"})

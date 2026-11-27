@@ -299,21 +299,35 @@ export function Idle({ history, onOpenRun, onReplay }: {
     .filter((r, i, arr) => r.run_id === 'run_mock' || !arr.some((o, j) => j < i && o.url === r.url && o.started_at === r.started_at))
     .slice(0, 5)
   return (
-    <section aria-labelledby="start-h" className="flex max-w-3xl flex-col gap-5 bg-paper-2 p-6">
-      <div className="flex flex-col gap-2">
-        <h2 id="start-h" className="text-lg font-bold">Test a site with three AI personas</h2>
-        <p className="max-w-[60ch]">
-          Enter a site above and start a test. Each persona shops it and thinks aloud at every step, an AI design
-          reviewer checks what they hit, and you accept or reject each finding.
+    <section aria-labelledby="start-h" className="flex flex-col gap-8">
+      <div className="flex flex-col gap-4 border-2 border-ink bg-paper p-6 md:p-8">
+        <h2 id="start-h" className="text-2xl font-bold">Test any site with three AI personas</h2>
+        <p className="max-w-[60ch] text-lg">
+          A first-time user, a low-vision user, and an impatient power user each navigate your site and think aloud.
+          An AI reviewer grades every friction point. You accept or reject each finding.
         </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <button type="button" className="btn btn-line" onClick={onReplay}>
-          Replay demo run
-        </button>
-        <p className="max-w-[52ch] text-sm text-ink-2">
-          All three personas on Sauce Demo, replayed at live pace. No Gemini key needed.
-        </p>
+        <div className="mt-2 grid gap-4 sm:grid-cols-3">
+          <div className="flex flex-col gap-1 border-l-2 border-accent pl-3">
+            <span className="text-sm font-bold text-ink-2">Step 1</span>
+            <span>Enter a URL and start</span>
+          </div>
+          <div className="flex flex-col gap-1 border-l-2 border-accent pl-3">
+            <span className="text-sm font-bold text-ink-2">Step 2</span>
+            <span>Watch personas navigate live</span>
+          </div>
+          <div className="flex flex-col gap-1 border-l-2 border-accent pl-3">
+            <span className="text-sm font-bold text-ink-2">Step 3</span>
+            <span>Review prioritized findings</span>
+          </div>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" className="btn btn-primary" onClick={onReplay}>
+            Replay demo run
+          </button>
+          <p className="max-w-[52ch] text-sm text-muted">
+            See all three personas on Sauce Demo, replayed at live pace. No API key needed.
+          </p>
+        </div>
       </div>
       {recent.length > 0 && (
         <div>
@@ -364,6 +378,11 @@ function Roster({ run, conn }: { run: Run; conn: Conn }) {
           <p className="text-sm">
             {finished} of {ran} personas finished the journey. {plural(run.findings.length, 'finding')}.
           </p>
+          {finished < ran && (
+            <p className="mt-1 text-sm text-muted">
+              Personas that didn't finish reveal the hardest friction points — where real users would leave.
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -394,10 +413,17 @@ const OUTCOME_WORD: Record<string, string> = {
   completed: 'Completed', abandoned: 'Abandoned', timeout: 'Timed out', error: 'Errored',
 }
 
+const OUTCOME_EXPLAIN: Record<string, string> = {
+  completed: 'Finished the full journey.',
+  abandoned: 'Gave up due to too much friction — this is itself a UX finding.',
+  timeout: 'Hit the step/time limit before finishing — the journey may have too many steps.',
+  error: 'The persona hit a technical error during the test.',
+}
+
 export function Outcome({ status }: { status: PersonaStatus }) {
   const ok = status === 'completed'
   return (
-    <span className={`inline-flex items-center gap-1 font-bold ${ok ? 'text-success' : 'text-error'}`}>
+    <span className={`inline-flex items-center gap-1 font-bold ${ok ? 'text-success' : 'text-error'}`} title={OUTCOME_EXPLAIN[status] ?? ''}>
       {ok ? <Check /> : <Cross />} {OUTCOME_WORD[status] ?? status}
     </span>
   )

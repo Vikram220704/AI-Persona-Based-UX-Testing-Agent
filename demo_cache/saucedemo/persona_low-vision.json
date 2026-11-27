@@ -124,7 +124,8 @@
       "severity": "critical",
       "persona": "low-vision",
       "category": "accessibility",
-      "friction_code": "F1"
+      "friction_code": "F1",
+      "suggested_fix": "Ensure all interactive product buttons are in the natural tab order."
     },
     {
       "id": "f-009",
@@ -134,7 +135,8 @@
       "severity": "high",
       "persona": "low-vision",
       "category": "accessibility",
-      "friction_code": "F1"
+      "friction_code": "F1",
+      "suggested_fix": "Implement a high-contrast focus ring around inputs and buttons when active."
     },
     {
       "id": "f-010",
@@ -144,7 +146,8 @@
       "severity": "high",
       "persona": "low-vision",
       "category": "accessibility",
-      "friction_code": null
+      "friction_code": null,
+      "suggested_fix": "Increase contrast for all body text to meet a minimum 4.5:1 ratio."
     },
     {
       "id": "f-011",
@@ -154,7 +157,8 @@
       "severity": "medium",
       "persona": "low-vision",
       "category": "accessibility",
-      "friction_code": "F2"
+      "friction_code": "F2",
+      "suggested_fix": "Add an aria-label to the shopping cart icon to identify it for screen readers."
     }
   ]
 }
