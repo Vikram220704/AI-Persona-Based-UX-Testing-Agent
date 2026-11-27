@@ -1,12 +1,13 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Feed } from './Feed'
+import { Feed, snippet } from './Feed'
 import { Findings } from './Findings'
 import { ReportView } from './Report'
-import { personaName } from './types'
+import { JOURNEYS, personaName, plural } from './types'
 import type { Conn, Journey, PersonaRun, Run, RunEvent, RunListItem, Step, StepRef } from './types'
 
 const emptyRun = (): Run => ({
-  runId: '', url: '', personas: [], byPersona: {}, findings: [], report: null, latest: null, complete: false, error: null,
+  runId: '', url: '', journey: null, personas: [], byPersona: {}, findings: [], report: null, latest: null,
+  complete: false, errors: [],
 })
 
 function setParam(key: string, value: string | null) {
@@ -32,6 +33,7 @@ function apply(run: Run, e: RunEvent | null): Run {
         ...emptyRun(),
         runId: e.run_id,
         url: e.url,
+        journey: e.journey ?? null,
         personas: e.personas,
         byPersona: Object.fromEntries(e.personas.map((p) => [p, { status: 'waiting', steps: [] }])),
       }
@@ -45,7 +47,7 @@ function apply(run: Run, e: RunEvent | null): Run {
       return run.findings.some((f) => f.id === e.finding.id) ? run : { ...run, findings: [...run.findings, e.finding] }
     case 'persona_complete':
       return withPersona(run, e.persona, (p) => ({
-        ...p, status: e.completed ? 'completed' : 'abandoned', stepsTaken: e.steps_taken,
+        ...p, status: e.outcome ?? (e.completed ? 'completed' : 'abandoned'), stepsTaken: e.steps_taken,
       }))
     case 'report': {
       let next: Run = { ...run, report: e.report, findings: e.report.findings }
@@ -57,17 +59,29 @@ function apply(run: Run, e: RunEvent | null): Run {
     case 'run_complete':
       return { ...run, complete: true }
     case 'error':
-      return { ...run, error: e.message }
+      return run.errors.includes(e.message) ? run : { ...run, errors: [...run.errors, e.message] }
     default:
       return run
   }
 }
 
-type Notice = { kind: 'busy' | 'down' | 'error'; text: string; runningId?: string } | null
+type Notice = { kind: 'busy' | 'error'; text: string; action?: { label: string; run: () => void } } | null
 
-const DOWN: Notice = {
-  kind: 'down',
+const down = (retry: () => void): Notice => ({
+  kind: 'error',
   text: 'Can’t reach the test server. Start the backend on port 8000, then try again.',
+  action: { label: 'Try again', run: retry },
+})
+
+async function rejection(res: Response) {
+  try {
+    const { detail } = await res.json()
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail) && typeof detail[0]?.msg === 'string') return detail[0].msg as string
+  } catch {
+    // Not JSON: fall back to the status code.
+  }
+  return `HTTP ${res.status}`
 }
 
 export default function App() {
@@ -79,6 +93,7 @@ export default function App() {
   const [pinned, setPinned] = useState<StepRef | null>(null)
   const [journey, setJourney] = useState<Journey>('full')
   const [filter, setFilter] = useState<string | null>(() => new URLSearchParams(location.search).get('findings'))
+  const [highlight, setHighlight] = useState<{ ids: string[]; issue: string } | null>(null)
   const source = useRef<EventSource | null>(null)
 
   useEffect(() => {
@@ -87,9 +102,10 @@ export default function App() {
     const sample = params.get('sample')
     const linked = params.get('run')
     if (import.meta.env.DEV && sample) {
-      import('./dev/sample').then(({ sampleEvents, midpoint }) => {
-        sampleEvents.slice(0, sample === 'mid' ? midpoint : undefined).forEach(dispatch)
-        setConn(sample === 'mid' ? 'live' : 'done')
+      import('./dev/sample').then(({ samples }) => {
+        const { events, conn } = samples[sample] ?? samples.all
+        events.forEach(dispatch)
+        setConn(conn)
       })
     } else if (linked) watch(linked)
     return () => source.current?.close()
@@ -98,6 +114,12 @@ export default function App() {
   function filterFindings(persona: string | null) {
     setFilter(persona)
     setParam('findings', persona)
+  }
+
+  function showFindings(ids: string[], issue: string) {
+    filterFindings(null)
+    setHighlight({ ids, issue })
+    document.getElementById('findings-h')?.scrollIntoView({ block: 'start' })
   }
 
   async function loadHistory() {
@@ -113,19 +135,31 @@ export default function App() {
     source.current?.close()
     dispatch(null)
     setPinned(null)
+    setHighlight(null)
     setNotice(null)
     setConn('connecting')
     setParam('run', runId ?? null)
     const es = new EventSource(runId ? `/api/runs/stream?run_id=${encodeURIComponent(runId)}` : '/api/runs/stream')
     source.current = es
     let received = false
-    let failed = false
+    // A stream that ends right after an error event will not resume; reconnecting would only replay it.
+    let endedOnError = false
+    // Each reconnect replays the run from the start. Three in a row with nothing new means the stream is stuck.
+    let count = 0
+    let best = 0
+    let stalls = 0
     es.onopen = () => setConn('live')
     es.onmessage = (m) => {
-      const e = JSON.parse(m.data) as RunEvent
+      let e: RunEvent
+      try {
+        e = JSON.parse(m.data) as RunEvent
+      } catch {
+        return
+      }
       received = true
+      count++
+      endedOnError = e.event === 'error'
       dispatch(e)
-      if (e.event === 'error') failed = true
       if (e.event === 'run_complete') {
         es.close()
         setConn('done')
@@ -133,13 +167,30 @@ export default function App() {
       }
     }
     es.onerror = () => {
-      if (es.readyState !== EventSource.CLOSED && !failed) {
+      stalls = count > best ? 0 : stalls + 1
+      best = Math.max(best, count)
+      count = 0
+      if (es.readyState !== EventSource.CLOSED && !endedOnError && stalls < 3) {
         setConn('reconnecting')
         return
       }
       es.close()
       setConn('closed')
-      if (!received) setNotice(runId ? { kind: 'error', text: 'That run could not be found on the server.' } : DOWN)
+      if (received) {
+        setNotice({
+          kind: 'error',
+          text: 'The stream stopped before the run finished. The server may have restarted or dropped the connection.',
+          action: { label: 'Reconnect', run: () => watch(runId) },
+        })
+      } else if (runId) {
+        setNotice({
+          kind: 'error',
+          text: 'That run could not be found on the server, or it has no events yet.',
+          action: { label: 'Try again', run: () => watch(runId) },
+        })
+      } else {
+        setNotice(down(() => watch()))
+      }
     }
   }
 
@@ -155,7 +206,7 @@ export default function App() {
       })
     } catch {
       setConn('idle')
-      setNotice(DOWN)
+      setNotice(down(() => start(mock)))
       return
     }
     if (res.ok) {
@@ -170,12 +221,16 @@ export default function App() {
     }
     setConn('idle')
     if (res.status === 409) {
-      const running = history.find((r) => r.status === 'running')?.run_id ?? (await findRunning())
-      setNotice({ kind: 'busy', text: 'Another test is already running. Only one live run can go at a time.', runningId: running })
+      const running = (await findRunning()) ?? history.find((r) => r.status === 'running')?.run_id
+      setNotice({
+        kind: 'busy',
+        text: 'Another test is already running. Only one live run can go at a time.',
+        action: running ? { label: 'Watch the running test', run: () => watch(running) } : undefined,
+      })
     } else if (res.status >= 500) {
-      setNotice(DOWN)
+      setNotice(down(() => start(mock)))
     } else {
-      setNotice({ kind: 'error', text: `The server rejected this test (HTTP ${res.status}). Check the URL and try again.` })
+      setNotice({ kind: 'error', text: `The server rejected this test: ${await rejection(res)}. Check the URL and try again.` })
     }
   }
 
@@ -258,9 +313,9 @@ export default function App() {
           >
             <p className={notice.kind === 'busy' ? '' : 'font-bold text-error'}>{notice.text}</p>
             <div className="flex gap-2">
-              {notice.runningId && (
-                <button type="button" className="btn btn-line" onClick={() => watch(notice.runningId)}>
-                  Watch the running test
+              {notice.action && (
+                <button type="button" className="btn btn-line" onClick={notice.action.run}>
+                  {notice.action.label}
                 </button>
               )}
               <button type="button" className="btn-text" onClick={() => setNotice(null)}>
@@ -269,10 +324,16 @@ export default function App() {
             </div>
           </div>
         )}
-        {run.error && (
+        {run.errors.length > 0 && (
           <div role="alert" className="border-2 border-error bg-error-wash p-4">
-            <p className="font-bold text-error">The run hit an error</p>
-            <p className="mt-1 text-sm">{run.error}</p>
+            <p className="font-bold text-error">
+              {run.errors.length === 1 ? 'The run hit an error' : `The run hit ${plural(run.errors.length, 'error')}`}
+            </p>
+            <ul className="mt-1 flex flex-col gap-1 text-sm">
+              {run.errors.map((m) => (
+                <li key={m} className="wrap-anywhere">{snippet(m, 400)}</li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -284,8 +345,9 @@ export default function App() {
           pinned={findStep(pinned) ? pinned : null}
           onPin={setPinned}
           onOpenRun={watch}
+          onReplay={() => start(true)}
         />
-        <ReportView run={run} running={busy} />
+        <ReportView run={run} running={busy} onShowFindings={showFindings} />
         <Findings
           findings={run.findings}
           merged={!!run.report}
@@ -293,6 +355,8 @@ export default function App() {
           started={!!run.runId}
           filter={filter}
           onFilter={filterFindings}
+          highlight={highlight}
+          onClearHighlight={() => setHighlight(null)}
           canShow={(ref) => !!findStep(ref)}
           onShowStep={showStep}
         />
@@ -302,24 +366,23 @@ export default function App() {
 }
 
 function StatusBar({ run, conn }: { run: Run; conn: Conn }) {
-  const total = run.personas.length
+  const journey = run.journey ? `, ${JOURNEYS[run.journey]}` : ''
   const text = {
     idle: 'No test running.',
     starting: 'Starting the test…',
     connecting: 'Connecting to the test server…',
     live: run.runId
-      ? `Testing ${run.url} with ${total} persona${total === 1 ? '' : 's'}.${
-          run.latest ? ` Now: ${personaName(run.latest.persona)}, step ${run.latest.step_num}.` : ''
-        }`
+      ? `Testing ${run.url}${journey}, with ${plural(run.personas.length, 'persona')}.`
       : 'Connected. Waiting for the run to start…',
     reconnecting: 'Connection dropped. Reconnecting…',
-    done: `Finished testing ${run.url}.`,
+    done: `Finished testing ${run.url}${journey}.`,
     closed: run.runId ? `The stream for ${run.url} closed before the run finished.` : 'Not connected.',
   }[conn]
   return (
     <div className="border-b border-rule bg-paper-2">
-      <p role="status" className="mx-auto max-w-page px-4 py-2 text-sm text-ink-2 md:px-8">
-        <span className="break-all">{text}</span>
+      <p className="mx-auto max-w-page px-4 py-2 text-sm text-ink-2 wrap-anywhere md:px-8">
+        <span role="status">{text}</span>
+        {conn === 'live' && run.latest && ` Now: ${personaName(run.latest.persona)}, step ${run.latest.step_num}.`}
       </p>
     </div>
   )

@@ -32,11 +32,11 @@ export interface Report {
 }
 
 export type RunEvent =
-  | { event: 'run_started'; run_id: string; url: string; personas: string[] }
+  | { event: 'run_started'; run_id: string; url: string; personas: string[]; journey?: Journey }
   | { event: 'persona_started'; run_id: string; persona: string }
   | ({ event: 'step'; run_id: string } & Step)
   | { event: 'finding'; run_id: string; finding: Finding }
-  | { event: 'persona_complete'; run_id: string; persona: string; completed: boolean; steps_taken: number }
+  | { event: 'persona_complete'; run_id: string; persona: string; completed: boolean; steps_taken: number; outcome?: Outcome }
   | { event: 'report'; run_id: string; report: Report }
   | { event: 'run_complete'; run_id: string; summary: { personas: number; findings: number; completed?: string[] } }
   | { event: 'error'; run_id: string; message: string }
@@ -44,8 +44,8 @@ export type RunEvent =
 export interface RunListItem {
   run_id: string
   url: string
-  started_at: string
-  status: string
+  started_at: string | null
+  status: string | null
 }
 
 // Dashboard state built up from the event stream.
@@ -60,13 +60,14 @@ export interface PersonaRun {
 export interface Run {
   runId: string
   url: string
+  journey: Journey | null
   personas: string[]
   byPersona: Record<string, PersonaRun>
   findings: Finding[]
   report: Report | null
   latest: Step | null
   complete: boolean
-  error: string | null
+  errors: string[]
 }
 
 export type Conn = 'idle' | 'starting' | 'connecting' | 'live' | 'reconnecting' | 'done' | 'closed'
@@ -83,6 +84,8 @@ export const PERSONA_IDS = Object.keys(PERSONAS)
 export const personaName = (id: string) => PERSONAS[id]?.name ?? id
 export const personaShort = (id: string) => PERSONAS[id]?.short ?? id
 export const findingPersonas = (f: Finding) => (f.personas?.length ? f.personas : [f.persona])
+
+export const JOURNEYS: Record<Journey, string> = { full: 'full checkout', short: 'short journey, login to cart' }
 
 export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low']
 

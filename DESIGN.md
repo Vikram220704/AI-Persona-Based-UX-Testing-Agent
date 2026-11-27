@@ -124,7 +124,8 @@ A working dashboard set like a comic strip. Every step a persona takes is a pane
 - **Caption** (pale cyan) is only for persona thoughts.
 - **Accent** (magenta) is reserved for the primary action, the Live label, the running persona and the panel currently on view. Nothing else uses it.
 - **Severity** follows the plan: critical red, high orange, medium yellow, low blue, always paired with the severity word.
-- **Success / error** for completed and abandoned personas, each with an icon and a word.
+- **Success / error** for completed and abandoned personas, each with an icon and a word. Error wash backs failure notices, always with a recovery action.
+- **Notice wash** (pale yellow) marks attention without failure: the run-in-progress notice and findings rows highlighted from a shared problem (which also move to the top, so colour is never the only cue).
 
 ## Typography
 
@@ -132,7 +133,7 @@ One family, Atkinson Hyperlegible Next (self-hosted, variable 200 to 800), chose
 
 ## Layout
 
-Capped container (90rem). Top bar with the run form (URL, journey, start), a status line, then a two-thirds / one-third grid: the viewer (screenshot beside the thought) and the persona roster. One viewer serves live and replay: a persona segment picks whose steps to see, Previous / Next and the arrow keys walk them, and a full-width filmstrip of that persona's panels sits under both columns. Below: the report (narrative, per-persona outcome rows with a step bar and closing quote, shared problems) and the findings table with persona filter segments. Everything stacks under 64rem; the table hides persona, category and step columns on narrow screens and folds them under the issue.
+Capped container (90rem). Top bar with the run form (URL, journey, start), a status line, then a two-thirds / one-third grid: the viewer (screenshot beside the thought) and the persona roster. One viewer serves live and replay: a persona segment picks whose steps to see, Previous / Next and the arrow keys walk them, and a full-width filmstrip of that persona's panels sits under both columns. Below: the report, led by shared problems (a full-width ranked list: n/total personas large, the issue at headline size, a button that highlights its findings), then the narrative beside per-persona outcome rows with a step bar and closing quote; then the findings table with persona filter segments. Everything stacks under 64rem; the table hides persona, category and step columns on narrow screens and folds them under the issue.
 
 ## Elevation & Depth
 

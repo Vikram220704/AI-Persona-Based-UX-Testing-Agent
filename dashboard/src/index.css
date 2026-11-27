@@ -4,7 +4,7 @@
  * axes: light/grotesk-sans/chromatic-magenta · posture: app, accent reserved for the start action and the step on view · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, a feed of rows could be any agent log; set each step as a fixed-scale panel with the thought as its caption */
 /* Hallmark · waive 39b · app UI controls stand 40px with a 44px hit target; the tall ones are filmstrip step panels · each panel is a selectable thumbnail of one persona step, so the whole panel is the hit area */
-/* Hallmark · sweep: Floor 0 FAIL · Reflex 0 open (39b waived) · WARN 0 · finish-review: in-thread (no reviewer subagent in this harness) */
+/* Hallmark · sweep: Floor 0 FAIL · Reflex 0 open (39b waived) · WARN 0 · states linted: idle, mid, complete, stress, starting, writing, bare · finish-review: in-thread (no reviewer subagent in this harness) */
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./base.css" layer(base);
