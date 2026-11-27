@@ -5,6 +5,8 @@ export type Category = 'accessibility' | 'usability' | 'content' | 'navigation' 
 export type Journey = 'full' | 'short'
 export type Outcome = 'completed' | 'abandoned' | 'timeout' | 'error'
 
+export type ReviewStatus = 'pending' | 'accepted' | 'rejected' | 'needs_info'
+
 export interface Finding {
   id: string
   step: number
@@ -13,7 +15,10 @@ export interface Finding {
   severity: Severity
   persona: string
   category: Category
+  friction_code?: string | null
   personas?: string[]
+  review_status?: ReviewStatus
+  review_notes?: string
 }
 
 export interface Step {

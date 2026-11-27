@@ -41,6 +41,7 @@ STEP_LINE = re.compile(r"step \d+: (.*)", re.S)
 log = logging.getLogger(__name__)
 
 Severity = Literal["critical", "high", "medium", "low"]
+FrictionCode = Literal["F1", "F2", "F3", "F4", "F5", "F6"]
 
 
 class Finding(BaseModel):
@@ -48,6 +49,8 @@ class Finding(BaseModel):
     issue: str = Field(description="what went wrong, from the persona's point of view")
     severity: Severity
     category: Literal["accessibility", "usability", "content", "navigation", "performance"]
+    friction_code: FrictionCode | None = Field(None, description=(
+        "F1=dead end, F2=confusing label, F3=too many steps, F4=unclear error, F5=abandonment, F6=missing feedback"))
 
 
 class PersonaResult(BaseModel):
@@ -243,6 +246,12 @@ def extract_findings(persona: str, result: dict) -> list[dict]:
         "`findings`, list ADDITIONAL issues about the site itself (labels, copy, feedback, contrast, focus, layout, "
         "number of steps) that the participant clearly noticed in its thoughts and that the reported list does not "
         "already cover, even reworded. Never add automation issues or generic advice.\n\n"
+        "LOOK BEYOND EXPLICIT COMPLAINTS: Scan every thought for usability observations the participant noticed but "
+        "did not formally report — jargon or developer-facing language in user-visible text (e.g. function names, "
+        "camelCase, code snippets in product descriptions), missing or unclear feedback after actions, confusing "
+        "navigation, unexpected page transitions, or unclear labels. If a thought comments on something problematic "
+        "and the participant simply moved on, that is STILL a finding — the participant adapted, but a real user "
+        "might not. Extract it.\n\n"
         "STEP NUMBERS: For each finding, cite the EXACT step number from the session log where the evidence first "
         "appeared (the step whose thought or action first shows the problem). Do NOT default to step 1 unless the "
         "problem truly appeared at login. Cross-check with the log.\n\n"
@@ -253,6 +262,11 @@ def extract_findings(persona: str, result: dict) -> list[dict]:
         "SEVERITY RUBRIC: critical = blocks journey completion entirely; high = significant friction or accessibility "
         "barrier; medium = noticeable problem but workaround exists; low = minor annoyance or cosmetic issue. "
         "Apply consistently.\n\n"
+        "FRICTION CODE: Classify each finding with a friction code if one fits: "
+        "F1=dead end (no actionable next step), F2=confusing label (uncertainty about element meaning), "
+        "F3=too many steps (redundant steps flagged), F4=unclear error (error with no clear resolution), "
+        "F5=abandonment (persona gave up), F6=missing feedback (action produced no visible response). "
+        "Set friction_code to null if none fits.\n\n"
         "Use an empty list where nothing applies."
     )
     x = ask(prompt, Extracted)
@@ -369,7 +383,7 @@ def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_di
                 shot = max((n for n in shots if n <= f["step"]), default=None)  # nearest screenshot at or before
                 mine.append({"id": f"f-{first_id + len(mine):03d}", "step": f["step"], "screenshot": shots.get(shot),
                              "issue": f["issue"], "severity": f["severity"], "persona": persona,
-                             "category": f["category"]})
+                             "category": f["category"], "friction_code": f.get("friction_code")})
                 emit({"event": "finding", "finding": mine[-1]})
             result["findings"] = mine
             write_json(run_dir / f"persona_{persona}.json", {"persona": persona, "url": url, **result})

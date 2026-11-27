@@ -164,3 +164,11 @@ def think(thought, action):
         f.write(json.dumps({"thought": thought, "action": action}) + "\n")
     with open(path, encoding="utf-8") as f:
         print(f"[step {sum(1 for _ in f)}]")
+    try:
+        from browser_harness.helpers import capture_screenshot
+        shots_dir = os.path.join(os.environ["BU_STATE_DIR"], "screenshots")
+        os.makedirs(shots_dir, exist_ok=True)
+        n = len([f for f in os.listdir(shots_dir) if f.endswith((".jpg", ".png"))])
+        capture_screenshot(os.path.join(shots_dir, f"{n:04d}.jpg"))
+    except Exception:
+        pass

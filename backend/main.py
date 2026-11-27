@@ -37,6 +37,11 @@ class StartRun(BaseModel):
     journey: Literal["full", "short"] = "full"
 
 
+class ReviewFinding(BaseModel):
+    status: Literal["accepted", "rejected", "needs_info"]
+    notes: str = ""
+
+
 def run_dir(run_id: str):
     if run_id == MOCK:
         return MOCK_DIR
@@ -109,9 +114,30 @@ def get_run(run_id: str):
     personas = {p.stem.removeprefix("persona_"): read_json(p) for p in path.glob("persona_*.json")}
     findings = sorted((f for p in personas.values() for f in p.get("findings", [])),
                       key=lambda f: agent_run.SEVERITY.index(f["severity"]))
+    reviews = read_json(path / "reviews.json", {})
+    for f in findings:
+        r = reviews.get(f["id"])
+        f["review_status"] = r["status"] if r else "pending"
+        f["review_notes"] = r.get("notes", "") if r else ""
     report = read_json(path / "report.json")
     return {"meta": read_json(path / "meta.json", {}), "personas": personas, "findings": findings,
             "report": report if report and "narrative" in report else None}  # MVP runs wrote only a findings list
+
+
+@app.get("/api/runs/{run_id}/reviews")
+def get_reviews(run_id: str):
+    return read_json(run_dir(run_id) / "reviews.json", {})
+
+
+@app.put("/api/runs/{run_id}/findings/{finding_id}/review")
+def review_finding(run_id: str, finding_id: str, body: ReviewFinding):
+    path = run_dir(run_id)
+    if not NAME.fullmatch(finding_id):
+        raise HTTPException(400, "invalid finding id")
+    reviews = read_json(path / "reviews.json", {})
+    reviews[finding_id] = {"status": body.status, "notes": body.notes}
+    (path / "reviews.json").write_text(json.dumps(reviews, indent=2), encoding="utf-8")
+    return reviews[finding_id]
 
 
 @app.get("/api/screenshots/{run_id}/{filename}")

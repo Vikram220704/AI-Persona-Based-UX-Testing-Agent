@@ -1,14 +1,14 @@
 # AI Persona-Based UX Testing Agent — Design Plan
 
-## Status (Nov 27, 23:50)
+## Status (Nov 28, 00:30)
 
 | Phase | State | Evidence |
 |---|---|---|
 | 0 Foundation | Done | browser-use smoke test, FastAPI SSE, React + Tailwind skeleton |
 | 1 Core loop | Done | First-time persona completed Sauce Demo checkout live (run `run_20261127_202214`) |
-| 2 All personas + findings | Done (review workflow deferred) | 3 personas, LangGraph chain, findings extraction, merge + synthesis, gallery, filters, report view |
-| 3 Integration + polish | Done except tester-driven prompt tuning | Cached real run in `demo_cache/saucedemo/` replays as "Replay demo run"; short journey works; impeccable audit fixed (11 findings); hallmark sloplint clean |
-| 4 Demo prep | In progress | All 16 QA bugs fixed (branch `dev-vikram`); need re-cache after prompt changes; presentation work deferred |
+| 2 All personas + findings | Done | 3 personas, LangGraph chain, findings extraction, merge + synthesis, gallery, filters, report view |
+| 3 Integration + polish | Done | Cached real run; impeccable audit fixed; hallmark sloplint clean; UX Lead Review workflow built; Friction Detection (F1-F6) built |
+| 4 Demo prep | In progress | All 16 QA bugs fixed; screenshots every step; extract_findings strengthened for thought-based observations; need re-cache with new prompts |
 
 **Run it** (repo root): `.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000` and `cd dashboard; npm run dev` → http://localhost:5173. Real run without the server: `.\.venv\Scripts\python.exe -m agent.run https://www.saucedemo.com` (`--short` for the 3-step journey). Contract check: `.\.venv\Scripts\python.exe -m backend.check_api`. Cache a run as the demo: `.\.venv\Scripts\python.exe -m backend.cache_demo <run_id>`. Needs `GOOGLE_API_KEY` in `.env`.
 
@@ -46,7 +46,10 @@
 Replay pacing (~2 s per step would leave room to narrate). Runs orphaned by a server restart stay `running`. Demo cache needs re-run after prompt changes (QA-01/03/04/07/16 changed persona behavior).
 
 ### Deferred (not built)
-UX Lead Review Workflow, Friction Detection Strategy (F1-F6 codes), Before/After Comparison, demo script, slides, backup screen recording. An architecture diagram exists, uncommitted, in `docs/architecture.svg`.
+Before/After Comparison, demo script, slides, backup screen recording.
+
+### Recently built (this session)
+UX Lead Review Workflow (PUT /api/runs/{run_id}/findings/{finding_id}/review, Accept/Reject/Needs-info UI in dashboard), Friction Detection Strategy (F1-F6 codes classified by extract_findings, shown as badges in findings table), screenshots every step (think() captures screenshot), extract_findings strengthened to catch thought-based observations. Architecture diagram committed in `docs/`.
 
 ---
 
@@ -85,8 +88,8 @@ UX Lead Review Workflow, Friction Detection Strategy (F1-F6 codes), Before/After
 | Dashboard layout | Single page: live progress + findings table + screenshot gallery |
 | Entry point | URL input + "Start Test" button (Sauce Demo as default value) |
 | Stuck detection | Max 30 steps + 5 min timeout per persona. "Abandoned" = valid finding |
-| Screenshot strategy | Key moments only (page loads, form submissions, errors, completion) |
-| taste/impeccable/hallmark | Used for dashboard design (impeccable audit/polish/harden, hallmark sloplint). Role (2), AI-powered UX lead review of findings, is deferred |
+| Screenshot strategy | Every step (think() captures screenshot automatically) |
+| taste/impeccable/hallmark | Used for dashboard design (impeccable audit/polish/harden, hallmark sloplint). UX Lead Review workflow built: Accept/Reject/Needs-info per finding in dashboard |
 
 ---
 
@@ -242,7 +245,7 @@ runs/
 
 ---
 
-## UX Lead Review Workflow (taste / impeccable / hallmark) — deferred, not built
+## UX Lead Review Workflow (taste / impeccable / hallmark) — BUILT
 
 Three-layer review process:
 
@@ -276,7 +279,7 @@ Brief requires "UX lead review and acceptance of findings." Pure human review is
 
 ---
 
-## Friction Detection Strategy — deferred, not built
+## Friction Detection Strategy — BUILT
 
 Agent detects friction implicitly through persona behavior (confusion, hesitation, abandonment). To make this explicit and reportable:
 
