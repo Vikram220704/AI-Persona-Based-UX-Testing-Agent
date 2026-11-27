@@ -1,0 +1,13 @@
+{
+  "run_id": "run_mock",
+  "url": "https://www.saucedemo.com",
+  "personas": [
+    "first-time",
+    "low-vision",
+    "power-user"
+  ],
+  "journey": "full",
+  "started_at": "2026-11-27T21:58:02+05:30",
+  "finished_at": "2026-11-27T22:01:55+05:30",
+  "status": "complete"
+}

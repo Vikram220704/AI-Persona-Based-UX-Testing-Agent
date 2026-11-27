@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import threading
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,20 +19,11 @@ from agent import run as agent_run
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-MVP_PERSONAS = ["first-time"]
+ALL_PERSONAS = list(agent_run.PERSONAS)
 NAME = re.compile(r"[\w.-]+")
 MOCK = "run_mock"
-MOCK_DELAY = 1.0
-MOCK_EVENTS = [
-    {"event": "run_started", "run_id": MOCK, "url": "https://www.saucedemo.com", "personas": ["first-time"]},
-    {"event": "persona_started", "run_id": MOCK, "persona": "first-time"},
-    {"event": "step", "run_id": MOCK, "persona": "first-time", "step_num": 1, "action": "type 'standard_user' into Username", "thought": "The login hints are at the bottom, I almost missed them", "screenshot": None},
-    {"event": "step", "run_id": MOCK, "persona": "first-time", "step_num": 2, "action": "click 'Login'", "thought": "Big green button, easy to find", "screenshot": None},
-    {"event": "step", "run_id": MOCK, "persona": "first-time", "step_num": 3, "action": "click 'Add to cart'", "thought": "Did that work? The button text changed but nothing else told me", "screenshot": None},
-    {"event": "finding", "run_id": MOCK, "finding": {"id": "f-001", "step": 3, "screenshot": None, "issue": "No confirmation after adding to cart beyond a small badge", "severity": "medium", "persona": "first-time", "category": "usability"}},
-    {"event": "persona_complete", "run_id": MOCK, "persona": "first-time", "completed": True, "steps_taken": 3},
-    {"event": "run_complete", "run_id": MOCK, "summary": {"personas": 1, "findings": 1, "completed": ["first-time"]}},
-]
+MOCK_DIR = agent_run.ROOT / "demo_cache" / "saucedemo"  # a real run, cached by backend/cache_demo.py
+MOCK_DELAY = 1.2
 
 live: dict[str, list[dict]] = {}  # run_id -> events so far, appended by the run's worker thread
 
@@ -39,9 +31,13 @@ live: dict[str, list[dict]] = {}  # run_id -> events so far, appended by the run
 class StartRun(BaseModel):
     url: str
     mock: bool = False
+    personas: list[str] | None = None
+    journey: Literal["full", "short"] = "full"
 
 
 def run_dir(run_id: str):
+    if run_id == MOCK:
+        return MOCK_DIR
     path = agent_run.RUNS / run_id
     if not NAME.fullmatch(run_id) or path.resolve().parent != agent_run.RUNS.resolve() or not path.is_dir():
         raise HTTPException(404, "run not found")
@@ -56,25 +52,26 @@ def read_json(path, default=None):
 def start(body: StartRun):
     if body.mock:
         return {"run_id": MOCK}
+    personas = body.personas or ALL_PERSONAS
+    if unknown := [p for p in personas if p not in agent_run.PERSONAS]:
+        raise HTTPException(422, f"unknown personas: {unknown}")
     if any(not events or events[-1]["event"] != "run_complete" for events in live.values()):
         raise HTTPException(409, "a run is already in progress")
     run_id = agent_run.new_run_id()
     events = live[run_id] = []
     # a thread with its own event loop: browser-use spawns subprocesses, which uvicorn's loop may not support on Windows
-    threading.Thread(target=agent_run.run, args=(run_id, body.url, MVP_PERSONAS, events.append), daemon=True).start()
+    threading.Thread(target=agent_run.run, args=(run_id, body.url, personas, events.append, body.journey), daemon=True).start()
     return {"run_id": run_id}
 
 
 @app.get("/api/runs/stream")
 async def stream(run_id: str = MOCK):
-    if run_id == MOCK:
-        events, delay, ongoing = MOCK_EVENTS, MOCK_DELAY, False
-    elif run_id in live:
+    if run_id in live:
         events, delay, ongoing = live[run_id], 0, True
-    else:  # a finished run from an earlier server process: replay its log
+    else:  # the cached demo run, paced like a live one, or a finished run from an earlier server process
         log = run_dir(run_id) / "events.jsonl"
         events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
-        delay, ongoing = 0, False
+        delay, ongoing = MOCK_DELAY if run_id == MOCK else 0, False
 
     async def gen():
         i = 0
@@ -93,7 +90,7 @@ async def stream(run_id: str = MOCK):
 
 @app.get("/api/runs")
 def list_runs():
-    metas = [read_json(p / "meta.json") for p in agent_run.RUNS.glob("*/")] if agent_run.RUNS.is_dir() else []
+    metas = [read_json(p / "meta.json") for p in [*agent_run.RUNS.glob("*/"), MOCK_DIR]]
     return sorted(
         ({k: m.get(k) for k in ("run_id", "url", "started_at", "status")} for m in metas if m),
         key=lambda m: m["started_at"] or "",
@@ -105,8 +102,11 @@ def list_runs():
 def get_run(run_id: str):
     path = run_dir(run_id)
     personas = {p.stem.removeprefix("persona_"): read_json(p) for p in path.glob("persona_*.json")}
-    return {"meta": read_json(path / "meta.json", {}), "personas": personas,
-            "findings": read_json(path / "report.json", {}).get("findings", [])}
+    findings = sorted((f for p in personas.values() for f in p.get("findings", [])),
+                      key=lambda f: agent_run.SEVERITY.index(f["severity"]))
+    report = read_json(path / "report.json")
+    return {"meta": read_json(path / "meta.json", {}), "personas": personas, "findings": findings,
+            "report": report if report and "narrative" in report else None}  # MVP runs wrote only a findings list
 
 
 @app.get("/api/screenshots/{run_id}/{filename}")
