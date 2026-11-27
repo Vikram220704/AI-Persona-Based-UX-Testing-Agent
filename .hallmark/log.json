@@ -1,0 +1,27 @@
+[
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "custom",
+  "axes": "light/grotesk-sans/chromatic-magenta",
+  "hero": "none (app screen)",
+  "nav": "ink top bar with run form",
+  "footer": "none",
+  "imagery": "agent screenshots of the target site",
+  "photos": [],
+  "entry": "live view",
+  "fingerprint": "app/topbar/2-1 grid/strips/table",
+  "signature": "persona strip: each step a fixed-scale panel captioned by the thought",
+  "sections": [
+   "top bar",
+   "status line",
+   "live view and roster",
+   "steps by persona",
+   "findings table"
+  ],
+  "waived": [],
+  "prompt": "dashboard for AI persona UX testing agent",
+  "date": "2026-11-27",
+  "mode": "build"
+ }
+]

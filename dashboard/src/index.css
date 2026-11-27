@@ -1,1 +1,102 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: custom (impeccable direction: comic strip panels)
+ * paper: oklch(98.5% 0.004 240) · accent: oklch(53% 0.21 350) · display: Atkinson Hyperlegible Next · body: Atkinson Hyperlegible Next
+ * nav: ink top bar holding the run form · signature: the persona strip, each step a panel captioned by the persona's thought · states: idle, connecting, live, reconnecting, complete, abandoned, error, server down, run in progress
+ * axes: light/grotesk-sans/chromatic-magenta · posture: app, accent reserved for the start action and the step on view · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, a feed of rows could be any agent log; set each step as a fixed-scale panel with the thought as its caption */
+/* Hallmark · sweep: Floor 0 FAIL · Reflex 0 · WARN 0 (fixed: 39a, 28a, F23) · finish-review: in-thread (no reviewer subagent in this harness) */
 @import "tailwindcss";
+@import "./tokens.css";
+@import "./base.css" layer(base);
+
+@layer base {
+  html { background: var(--color-paper); }
+  code, kbd { font-family: var(--font-mono); }
+}
+
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding-inline: 1rem;
+    border: 2px solid transparent;
+    border-radius: var(--radius-md);
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { cursor: not-allowed; }
+  .btn[aria-busy="true"] { cursor: progress; }
+
+  .btn-primary { background: var(--color-accent); color: var(--color-accent-ink); }
+  .btn-primary:hover:not(:disabled) { background: var(--color-accent-strong); }
+  .btn-primary:disabled { background: var(--color-bar-field); color: var(--color-bar-muted); }
+
+  .btn-bar { border-color: var(--color-bar-rule); color: var(--color-paper); background: transparent; }
+  .btn-bar:hover:not(:disabled) { background: var(--color-bar-field); border-color: var(--color-bar-muted); }
+  .btn-bar:disabled { border-color: var(--color-bar-field); color: var(--color-bar-muted); }
+
+  .btn-line { border-color: var(--color-ink); color: var(--color-ink); background: var(--color-paper); }
+  .btn-line:hover:not(:disabled) { background: var(--color-paper-2); }
+  .btn-line:disabled { border-color: var(--color-rule); color: var(--color-muted); background: var(--color-paper-2); }
+
+  .btn-text {
+    min-height: 2.5rem;
+    padding-inline: 0.25rem;
+    color: var(--color-ink);
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+    transition: color var(--dur-micro) var(--ease-out);
+  }
+  .btn-text:hover { color: var(--color-accent-strong); }
+
+  .field {
+    min-height: 2.5rem;
+    width: 100%;
+    padding-inline: 0.75rem;
+    border: 2px solid var(--color-bar-rule);
+    border-radius: var(--radius-md);
+    background: var(--color-bar-field);
+    color: var(--color-paper);
+    caret-color: var(--color-focus);
+    transition: border-color var(--dur-micro) var(--ease-out);
+  }
+  .field::placeholder { color: var(--color-bar-muted); }
+  .field:hover:not(:disabled) { border-color: var(--color-bar-muted); }
+  .field:disabled { border-color: var(--color-bar-field); background: var(--color-ink); color: var(--color-bar-muted); cursor: not-allowed; }
+  .field:user-invalid { border-color: var(--color-high); }
+
+  .caption {
+    border: 2px solid var(--color-ink);
+    background: var(--color-caption);
+    color: var(--color-ink);
+  }
+
+  .strip {
+    scrollbar-color: var(--color-muted) transparent;
+    scroll-snap-type: x proximity;
+  }
+  .strip > li { scroll-snap-align: end; }
+
+  .tile {
+    transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  }
+  .tile:hover { background: var(--color-paper-2); }
+  .tile:active { transform: translateY(1px); }
+
+  .skeleton { background: var(--color-paper-3); animation: pulse 1.4s var(--ease-out) infinite alternate; }
+  .enter { animation: enter var(--dur-short) var(--ease-out); }
+
+  .lightbox { max-width: min(96vw, 90rem); padding: 0; border: 2px solid var(--color-ink); background: var(--color-paper); color: var(--color-ink); }
+  .lightbox::backdrop { background: color-mix(in oklab, var(--color-ink) 72%, transparent); }
+}
+
+@keyframes pulse { to { opacity: 0.55; } }
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } }
