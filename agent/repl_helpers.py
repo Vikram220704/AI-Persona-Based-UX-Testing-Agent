@@ -168,7 +168,8 @@ def think(thought, action):
         from browser_harness.helpers import capture_screenshot
         shots_dir = os.path.join(os.environ["BU_STATE_DIR"], "screenshots")
         os.makedirs(shots_dir, exist_ok=True)
-        n = len([f for f in os.listdir(shots_dir) if f.endswith((".jpg", ".png"))])
-        capture_screenshot(os.path.join(shots_dir, f"{n:04d}.jpg"))
+        existing = [f for f in os.listdir(shots_dir) if f.endswith((".jpg", ".png"))]
+        if existing:  # skip step 1: page is about:blank before first navigation
+            capture_screenshot(os.path.join(shots_dir, f"{len(existing):04d}.jpg"))
     except Exception:
         pass
