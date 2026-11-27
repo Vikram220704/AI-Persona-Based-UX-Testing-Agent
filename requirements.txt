@@ -1,0 +1,8 @@
+browser-use>=1.0.0
+langgraph
+langchain-google-genai
+fastapi
+uvicorn
+sse-starlette
+playwright
+python-dotenv
