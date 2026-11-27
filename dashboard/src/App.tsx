@@ -371,6 +371,7 @@ export default function App() {
           merged={!!run.report}
           running={busy}
           started={!!run.runId}
+          runId={run.runId}
           filter={filter}
           onFilter={filterFindings}
           highlight={highlight}

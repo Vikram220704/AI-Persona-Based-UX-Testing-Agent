@@ -1,7 +1,7 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Shot } from './Shot'
 import { PERSONA_IDS, SEVERITIES, findingPersonas, personaName, personaShort, plural } from './types'
-import type { Finding, Severity, StepRef } from './types'
+import type { Finding, ReviewStatus, Severity, StepRef } from './types'
 
 const SEVERITY_STYLE: Record<Severity, string> = {
   critical: 'bg-critical text-paper',
@@ -11,6 +11,11 @@ const SEVERITY_STYLE: Record<Severity, string> = {
 }
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+const FRICTION: Record<string, string> = {
+  F1: 'Dead end', F2: 'Confusing label', F3: 'Too many steps',
+  F4: 'Unclear error', F5: 'Abandonment', F6: 'Missing feedback',
+}
 
 export const SeverityTag = ({ severity }: { severity: Severity }) => (
   <span className={`inline-block rounded-sm px-2 text-sm font-bold whitespace-nowrap ${SEVERITY_STYLE[severity]}`}>
@@ -33,6 +38,7 @@ export function Findings(props: {
   merged: boolean
   running: boolean
   started: boolean
+  runId: string
   filter: string | null
   onFilter: (persona: string | null) => void
   highlight: { ids: string[]; issue: string } | null
@@ -40,8 +46,17 @@ export function Findings(props: {
   canShow: (ref: StepRef) => boolean
   onShowStep: (ref: StepRef) => void
 }) {
-  const { findings, merged, running, started, filter, onFilter, highlight, onClearHighlight, canShow, onShowStep } = props
+  const { findings, merged, running, started, runId, filter, onFilter, highlight, onClearHighlight, canShow, onShowStep } = props
   const [open, setOpen] = useState<string | null>(null)
+  const [reviews, setReviews] = useState<Record<string, { status: ReviewStatus; notes: string }>>({})
+
+  useEffect(() => {
+    if (!runId) return
+    fetch(`/api/runs/${encodeURIComponent(runId)}/reviews`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .then(setReviews)
+      .catch(() => {})
+  }, [runId])
   const marked = new Set(filter ? [] : highlight?.ids)
   const visible = findings
     .filter((f) => !filter || findingPersonas(f).includes(filter))
@@ -131,6 +146,7 @@ export function Findings(props: {
                     <tr className={`border-t border-rule align-top ${marked.has(f.id) ? 'bg-notice-wash' : ''}`}>
                       <td className="px-3 py-2">
                         <SeverityTag severity={f.severity} />
+                        <ReviewBadge status={reviews[f.id]?.status} />
                       </td>
                       <td className="px-3 py-1">
                         <button
@@ -145,12 +161,16 @@ export function Findings(props: {
                         </button>
                         <span className="flex flex-wrap items-center gap-2 pb-2 pl-6 text-sm text-muted md:hidden">
                           <PersonaTags ids={who} /> {f.category}
+                          {f.friction_code && <span className="rounded-sm bg-ink text-paper px-1 text-xs font-bold">{f.friction_code}</span>}
                         </span>
                       </td>
                       <td className="hidden px-3 py-2 md:table-cell">
                         <PersonaTags ids={who} />
                       </td>
-                      <td className="hidden px-3 py-2 text-sm md:table-cell">{sentence(f.category)}</td>
+                      <td className="hidden px-3 py-2 text-sm md:table-cell">
+                        {sentence(f.category)}
+                        {f.friction_code && <span className="ml-1 rounded-sm bg-ink text-paper px-1 text-xs font-bold" title={FRICTION[f.friction_code]}>{f.friction_code}</span>}
+                      </td>
                       <td className="num hidden px-3 py-2 text-right text-sm sm:table-cell">{f.step}</td>
                     </tr>
                     {expanded && (
@@ -168,6 +188,7 @@ export function Findings(props: {
                                   ? `Found by ${who.length} personas: ${who.map((p) => personaName(p).toLowerCase()).join(', ')}.`
                                   : `Found by the ${personaName(f.persona).toLowerCase()} at step ${f.step}.`}{' '}
                                 Category: {f.category}.
+                                {f.friction_code && ` Friction: ${f.friction_code} — ${FRICTION[f.friction_code]}.`}
                               </p>
                               {canShow({ persona: f.persona, step_num: f.step }) && (
                                 <button
@@ -178,6 +199,12 @@ export function Findings(props: {
                                   Replay step {f.step}
                                 </button>
                               )}
+                              <ReviewControls
+                                runId={runId}
+                                findingId={f.id}
+                                review={reviews[f.id]}
+                                onUpdate={(r) => setReviews((prev) => ({ ...prev, [f.id]: r }))}
+                              />
                             </div>
                           </div>
                         </td>
@@ -191,6 +218,75 @@ export function Findings(props: {
         </div>
       )}
     </section>
+  )
+}
+
+const REVIEW_STYLE: Record<string, string> = {
+  accepted: 'bg-green-700 text-white',
+  rejected: 'bg-red-700 text-white',
+  needs_info: 'bg-yellow-600 text-white',
+}
+
+function ReviewBadge({ status }: { status?: ReviewStatus }) {
+  if (!status || status === 'pending') return null
+  const label = status === 'needs_info' ? 'Needs info' : sentence(status)
+  return <span className={`mt-1 inline-block rounded-sm px-1.5 text-xs font-bold ${REVIEW_STYLE[status]}`}>{label}</span>
+}
+
+function ReviewControls({
+  runId,
+  findingId,
+  review,
+  onUpdate,
+}: {
+  runId: string
+  findingId: string
+  review?: { status: ReviewStatus; notes: string }
+  onUpdate: (r: { status: ReviewStatus; notes: string }) => void
+}) {
+  const [notes, setNotes] = useState(review?.notes ?? '')
+  const [saving, setSaving] = useState(false)
+
+  async function submit(status: ReviewStatus) {
+    setSaving(true)
+    try {
+      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/findings/${encodeURIComponent(findingId)}/review`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, notes }),
+      })
+      if (res.ok) onUpdate(await res.json())
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const current = review?.status
+  return (
+    <div className="flex flex-col gap-2 border-t border-rule pt-3 w-full">
+      <p className="text-xs font-bold text-ink-2">UX Lead Review</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={saving} onClick={() => submit('accepted')}
+          className={`btn text-sm ${current === 'accepted' ? 'bg-green-700 text-white' : 'btn-line'}`}>
+          Accept
+        </button>
+        <button type="button" disabled={saving} onClick={() => submit('rejected')}
+          className={`btn text-sm ${current === 'rejected' ? 'bg-red-700 text-white' : 'btn-line'}`}>
+          Reject
+        </button>
+        <button type="button" disabled={saving} onClick={() => submit('needs_info')}
+          className={`btn text-sm ${current === 'needs_info' ? 'bg-yellow-600 text-white' : 'btn-line'}`}>
+          Needs info
+        </button>
+      </div>
+      <input
+        type="text"
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        placeholder="Reviewer notes (optional)"
+        className="field text-sm"
+      />
+    </div>
   )
 }
 
