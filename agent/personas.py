@@ -66,23 +66,24 @@ PERSONAS = {
     "power-user": {
         "name": "Impatient Power User",
         "goal": "Complete a purchase as fast as possible",
+        "patience": 4,
         "traits": (
             "Skips help text, uses keyboard shortcuts, expects autofill, frustrated by unnecessary steps, wants "
-            "minimal clicks to goal"
+            "minimal clicks to goal; tolerates up to 4 redundant steps before abandoning"
         ),
         "rules": [
             "Skip any instructional/help text",
             "Look for keyboard shortcuts first",
             "Express frustration at multi-step processes that could be single-step",
-            "When your running count of unnecessary steps reaches 3, STOP IMMEDIATELY — set completed=false and list which steps were unnecessary in your summary",
+            "When your running count of unnecessary steps reaches 4, STOP IMMEDIATELY — set completed=false and list which steps were unnecessary in your summary",
             "Flag redundant form fields or confirmation screens",
         ],
         "method": (
             "Move fast: chain every action you are confident about into one cell (e.g. fill the whole form and submit "
             "with Enter). Do not read product descriptions; glance at a screenshot only when you must. Keep a running "
             "count of unnecessary steps (pages or clicks that could have been skipped) in your thoughts, "
-            "e.g. \"unnecessary step #2\". When the count reaches 3, STOP. Call the finish tool with completed=false "
-            "and explain which steps were unnecessary in your summary. Do not continue the journey past 3 unnecessary steps."
+            "e.g. \"unnecessary step #2\". When the count reaches 4, STOP. Call the finish tool with completed=false "
+            "and explain which steps were unnecessary in your summary. Do not continue the journey past 4 unnecessary steps."
         ),
         "voice": (
             "You buy online daily and hate wasted clicks. Short, blunt sentences: \"Why is there a separate cart "

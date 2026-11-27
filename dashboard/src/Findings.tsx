@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Check, Cross, snippet } from './Feed'
 import { Shot } from './Shot'
-import { PERSONA_IDS, SEVERITIES, VERDICT_WORD, findingPersonas, personaName, personaShort, plural, ruleName } from './types'
-import type { AIReview, Finding, ReviewStatus, Severity, StepRef, Verdict } from './types'
+import { EVIDENCE_WORD, PERSONA_IDS, SEVERITIES, VERDICT_WORD, findingPersonas, personaName, personaShort, plural, ruleName } from './types'
+import type { AIReview, EvidenceGrade, Finding, ReviewStatus, Severity, StepRef, Verdict } from './types'
 
 const SEVERITY_STYLE: Record<Severity, string> = {
   critical: 'bg-critical text-paper',
@@ -48,6 +48,18 @@ const VerdictTag = ({ verdict }: { verdict: Verdict }) => (
   <span className={`inline-flex items-center gap-1 font-bold whitespace-nowrap ${VERDICT_STYLE[verdict]}`}>
     {verdict === 'confirmed' ? <Check /> : verdict === 'disputed' ? <Cross /> : null}
     AI reviewer: {VERDICT_WORD[verdict].toLowerCase()}
+  </span>
+)
+
+const EVIDENCE_STYLE: Record<EvidenceGrade, string> = {
+  measured: 'bg-success text-paper',
+  observed: 'bg-medium text-ink',
+  inferred: 'bg-paper-3 text-ink-2',
+}
+
+const EvidenceBadge = ({ grade }: { grade: EvidenceGrade }) => (
+  <span className={`inline-block rounded-sm px-1.5 text-xs font-bold whitespace-nowrap ${EVIDENCE_STYLE[grade]}`}>
+    {EVIDENCE_WORD[grade]}
   </span>
 )
 
@@ -220,7 +232,9 @@ export function Findings(props: {
                         <div className="flex flex-col gap-1 pb-2 pl-6 text-sm">
                           {ai && (
                             <p className="max-w-[70ch] wrap-break-word">
-                              <VerdictTag verdict={ai.verdict} /> <span className="text-ink-2">{ai.note}</span>
+                              <VerdictTag verdict={ai.verdict} />{' '}
+                              {ai.evidence_grade && <EvidenceBadge grade={ai.evidence_grade} />}{' '}
+                              <span className="text-ink-2">{ai.note}</span>
                             </p>
                           )}
                           <span className="flex flex-wrap items-center gap-2 text-muted">
@@ -277,7 +291,10 @@ export function Findings(props: {
                               </p>
                               {ai && (
                                 <div className="flex w-full max-w-[70ch] flex-col gap-1 border-t border-rule pt-3">
-                                  <p><VerdictTag verdict={ai.verdict} /></p>
+                                  <p className="flex flex-wrap items-center gap-2">
+                                    <VerdictTag verdict={ai.verdict} />
+                                    {ai.evidence_grade && <EvidenceBadge grade={ai.evidence_grade} />}
+                                  </p>
                                   <p className="wrap-break-word">{ai.note}</p>
                                   <p className="text-sm wrap-break-word"><span className="font-bold">Fix:</span> {ai.fix}</p>
                                   <p className="text-sm text-ink-2 wrap-break-word">

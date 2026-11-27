@@ -19,28 +19,34 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict
 
+import base64
+
 from browser_use import Agent, Browser
 from dotenv import load_dotenv
-from google import genai
 from langgraph.graph import END, START, StateGraph
+from openai import AzureOpenAI
 from pydantic import BaseModel, Field
-from pydantic_ai.models.google import GoogleModel
-from pydantic_ai.providers.google import GoogleProvider
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
 
 from agent.personas import PERSONAS, TASKS, system_message
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
 load_dotenv(ROOT / ".env")
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-ANALYSIS_MODEL = os.getenv("GEMINI_ANALYSIS_MODEL", "gemini-3.1-flash-lite")  # its own free-tier quota bucket
-MIN_GAP_S = 60 / 14  # free tier: 15 requests/min per model
+MODEL = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-5.6-luna")
+ANALYSIS_MODEL = os.getenv("AZURE_OPENAI_ANALYSIS_DEPLOYMENT", MODEL)
 MAX_STEPS, TIMEOUT_S = 30, 300  # stuck detection per persona: model requests, seconds
 SEVERITY = ["critical", "high", "medium", "low"]
 STEP_LINE = re.compile(r"step \d+: (.*)", re.S)
+TOOL_NOISE = re.compile(
+    r"(require[sd]? (multiple|redundant) (interaction|input|click)"
+    r"|did not register|multiple.* to register"
+    r"|re-?enter.* (field|input)|re-?type)", re.I)
 log = logging.getLogger(__name__)
 
 Severity = Literal["critical", "high", "medium", "low"]
+EvidenceGrade = Literal["measured", "observed", "inferred"]
 FrictionCode = Literal["F1", "F2", "F3", "F4", "F5", "F6"]
 
 
@@ -113,6 +119,10 @@ class AIReview(BaseModel):
     verdict: Verdict = Field(description=(
         "confirmed = the screenshot and thought support the finding; disputed = the evidence contradicts it or it is "
         "about the participant's automation, not the site; unsure = the evidence cannot settle it"))
+    evidence_grade: EvidenceGrade = Field(description=(
+        "measured = the step thought cites numbers from a11y_scan or tab_through (contrast ratios, px sizes, "
+        "focus-visible results); observed = the persona directly experienced and described the issue; "
+        "inferred = only the screenshot, no direct evidence in the thought"))
     rule: str = Field(description="the one rule from the list that applies, by the name before its colon, e.g. 'hallmark, focus'")
     note: str = Field(description="one sentence under 25 words: the reviewer's judgement, naming the actual element")
     fix: str = Field(description="one concrete change to the site, naming the element")
@@ -122,36 +132,35 @@ class Reviews(BaseModel):
     reviews: list[AIReview]
 
 
-_next_request: dict[str, float] = {}  # model -> earliest time its next request may go
+def _azure_client() -> AzureOpenAI:
+    return AzureOpenAI(
+        azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"],
+        api_key=os.environ["AZURE_OPENAI_KEY"],
+        api_version="2025-04-01-preview",
+        max_retries=7,
+    )
 
 
-def gemini_client(model: str) -> genai.Client:
-    """Requests paced to the free tier's per-model rate; 429/5xx retried with backoff up to a minute."""
-
-    def reserve() -> float:
-        now = time.monotonic()
-        at = max(now, _next_request.get(model, 0))
-        _next_request[model] = at + MIN_GAP_S
-        return at - now
-
-    def pace(request):
-        time.sleep(reserve())
-
-    async def apace(request):
-        await asyncio.sleep(reserve())
-
-    return genai.Client(http_options={
-        "retry_options": {"attempts": 7, "initial_delay": 5, "max_delay": 60},
-        "client_args": {"event_hooks": {"request": [pace]}},
-        "async_client_args": {"event_hooks": {"request": [apace]}},
-    })
+def _image_part(data: bytes, mime_type: str = "image/jpeg") -> dict:
+    return {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{base64.b64encode(data).decode()}"}}
 
 
 def ask(prompt: str | list, schema):
-    """One structured Gemini call on the analysis model; a list prompt mixes text and image parts."""
-    client = gemini_client(ANALYSIS_MODEL)  # held in a variable: a temporary Client() is closed by GC mid-request
-    config = {"response_mime_type": "application/json", "response_schema": schema}
-    return client.models.generate_content(model=ANALYSIS_MODEL, contents=prompt, config=config).parsed
+    """One structured Azure OpenAI call; a list prompt mixes text and image parts."""
+    client = _azure_client()
+    if isinstance(prompt, list):
+        content = []
+        for part in prompt:
+            if isinstance(part, str):
+                content.append({"type": "text", "text": part})
+            elif isinstance(part, dict):
+                content.append(part)
+        messages = [{"role": "user", "content": content}]
+    else:
+        messages = [{"role": "user", "content": prompt}]
+    return client.beta.chat.completions.parse(
+        model=ANALYSIS_MODEL, messages=messages, response_format=schema,
+    ).choices[0].message.parsed
 
 
 class StepHandler(logging.Handler):
@@ -209,16 +218,20 @@ def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path
         steps.append(step)
         emit({"event": "step", "persona": persona, **{k: step[k] for k in ("step_num", "action", "thought", "screenshot")}})
 
+    from openai import AsyncAzureOpenAI
+    azure_async = AsyncAzureOpenAI(
+        azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"],
+        api_key=os.environ["AZURE_OPENAI_KEY"],
+        api_version="2025-04-01-preview",
+        max_retries=6,
+    )
     agent = Agent(
         TASKS[journey].format(url=url),
-        # never None (falls back to Browser Use Cloud); max_retries here replaces browser-use's 2 for Google
-        GoogleModel(MODEL, provider=GoogleProvider(client=gemini_client(MODEL)), settings={"max_retries": 6}),
-        # headed on a scaled Windows display (devicePixelRatio 1.25), real mouse clicks miss and keys get lost
+        OpenAIChatModel(MODEL, provider=OpenAIProvider(openai_client=azure_async)),
         browser=Browser("chromium", headless=True),
         workspace=workspace,
         extend_system_message=system_message(persona),
         output_model_schema=PersonaResult,
-        reasoning="low",  # 'medium' (the default) spent ~3 of 5 minutes on the final answer
         judge=False,
     )
     handler, bu_log = StepHandler(on_step), logging.getLogger("browser_use")
@@ -258,7 +271,11 @@ def extract_findings(persona: str, result: dict) -> list[dict]:
     if not result["steps"]:
         return result["findings"]
     p = PERSONAS[persona]
-    trail = "\n".join(f"step {s['step_num']}: action={s['action']!r} thought={s['thought']!r}" for s in result["steps"])
+    trail = "\n".join(
+        f"step {s['step_num']}: action={s['action']!r} thought={s['thought']!r}"
+        + (f" error={s['error']!r}" if s.get("error") else "")
+        + (" [TOOL_RETRY]" if s.get("tool_retry") else "")
+        for s in result["steps"])
     prompt = (
         f"You are a senior UX researcher reviewing a usability session.\nParticipant: {p['name']} ({p['traits']}).\n"
         f"Outcome: {result['outcome']}. Participant's summary: {result['summary']}\n\nSession log:\n{trail}\n\n"
@@ -268,7 +285,10 @@ def extract_findings(persona: str, result: dict) -> list[dict]:
         "rather than the site, e.g. values not registering when set via property assignment / type_text / input "
         "events, selectors or elements not found, coordinates, a scripted click needing a retry, script syntax "
         "errors, accessibility-tree or screenshot problems, or anything about the participant's own instructions, "
-        "helpers or tools. List the indexes of such issues in `tooling`. In "
+        "helpers or tools. Steps marked [TOOL_RETRY] had an error and were retried with the same action — findings "
+        "about those steps are almost certainly about the automation, not the site. Also exclude findings that "
+        "describe 'requiring multiple interactions', 'redundant input for submission', or 'did not register' — "
+        "these are retry artifacts, not site problems. List the indexes of such issues in `tooling`. In "
         "`findings`, list ADDITIONAL issues about the site itself (labels, copy, feedback, contrast, focus, layout, "
         "number of steps) that the participant clearly noticed in its thoughts and that the reported list does not "
         "already cover, even reworded. Never add automation issues or generic advice.\n\n"
@@ -296,7 +316,9 @@ def extract_findings(persona: str, result: dict) -> list[dict]:
         "Use an empty list where nothing applies."
     )
     x = ask(prompt, Extracted)
-    return [f for i, f in enumerate(result["findings"]) if i not in x.tooling] + [f.model_dump() for f in x.findings]
+    kept = [f for i, f in enumerate(result["findings"]) if i not in x.tooling and not TOOL_NOISE.search(f.get("issue", ""))]
+    added = [f.model_dump() for f in x.findings if not TOOL_NOISE.search(f.issue)]
+    return kept + added
 
 
 def similar(a: str, b: str) -> bool:
@@ -345,10 +367,13 @@ def build_report(results: dict[str, dict]) -> dict:
             "steps. Cite specific finding IDs (e.g. 'f-003') when explaining what blocked or slowed them. Use "
             "concrete details from the session (actual labels, text, contrast ratios) — never vague statements like "
             "'some issues were found'. Talk only about the site, never the personas' automation code.\n\n"
-            "CONSENSUS: Two findings describe the same underlying site problem if they point to the same element or "
-            "the same design flaw, even if worded differently or found on different steps. For example, 'icon-only "
-            "cart button has no label' from one persona and 'cart link has no accessible name' from another are the "
-            "SAME problem. List every such shared problem, citing the finding IDs. List none rather than a stretch.\n\n"
+            "CONSENSUS: Two findings describe the same underlying site problem if they affect the same element, "
+            "feature, or user flow, even if the symptoms and wording differ. Examples of matches: 'icon-only cart "
+            "button has no label' and 'cart link has no accessible name' (same element); 'no confirmation after adding "
+            "to cart' and 'must navigate to cart to verify item was added' (same missing feedback); 'too many checkout "
+            "steps' and 'separate cart page before checkout' (same redundant flow). Group aggressively: if two "
+            "findings from different personas touch the same part of the site, they are probably about the same "
+            "problem. Two out of three personas is a strong signal — do not require unanimous agreement.\n\n"
             "QUOTES: For each persona, pick the step whose thought is the most vivid, specific, in-character reaction "
             "to a real problem on the site. Avoid generic thoughts like 'looks good' or 'let me continue'.\n\n"
             "NEUTRAL: For each finding listed with several personas, give a neutral, factual rewording.",
@@ -386,8 +411,13 @@ def review_findings(findings: list[dict], results: dict[str, dict], run_dir: Pat
         "For each finding, look at its screenshot and the persona's thought at that step, decide whether the evidence "
         "supports it, and judge it against exactly one of these rules:\n- " + "\n- ".join(REVIEW_RULES) + "\n\n"
         "Be strict: dispute a finding that the screenshot contradicts or that describes the persona's own automation "
-        "(selectors, scripts, retries) instead of the site. Say unsure when the screenshot cannot show the problem "
-        "(focus rings, contrast you cannot measure). Name real elements you can see. Review every finding once.\n"
+        "(selectors, scripts, retries) instead of the site. Name real elements you can see. Review every finding once.\n\n"
+        "EVIDENCE GRADING: The persona's thought is PRIMARY EVIDENCE alongside the screenshot. When a thought cites "
+        "specific numbers from a11y_scan() or tab_through() (contrast ratios, pixel sizes, focus-visible results), "
+        "grade as 'measured' and prefer 'confirmed' over 'unsure' — the measurement already proves it, the screenshot "
+        "does not need to. When the thought describes a direct experience with the site (not measurements but clear "
+        "observation), grade as 'observed'. Only use 'inferred' when neither thought nor screenshot gives direct "
+        "evidence. Do NOT say 'unsure' when the thought text already describes the problem clearly with specifics.\n"
     ]
     attached: dict[str, str] = {}  # screenshot file -> first finding id that attached it
     for f in findings:
@@ -400,7 +430,7 @@ def review_findings(findings: list[dict], results: dict[str, dict], run_dir: Pat
             parts.append(f"Screenshot: the same one as {attached[name]}.")
         elif name and path.is_file() and len(attached) < 12:
             attached[name] = f["id"]
-            parts += ["Screenshot:", genai.types.Part.from_bytes(data=path.read_bytes(), mime_type="image/jpeg")]
+            parts += ["Screenshot:", _image_part(path.read_bytes())]
         else:
             parts.append("No screenshot.")
     known = {f["id"] for f in findings}
@@ -431,6 +461,9 @@ def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_di
                           "error": f"{type(e).__name__}: {e}", "steps": [], "findings": []}
             if result["outcome"] == "error":
                 emit({"event": "error", "message": f"{persona}: {result['error']}"})
+            for i in range(1, len(result["steps"])):
+                if result["steps"][i - 1].get("error") and result["steps"][i]["action"] == result["steps"][i - 1]["action"]:
+                    result["steps"][i - 1]["tool_retry"] = True
             try:
                 result["findings"] = extract_findings(persona, result)
             except Exception as e:

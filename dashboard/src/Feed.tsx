@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Shot } from './Shot'
-import { PERSONAS, PERSONA_IDS, VERDICT_WORD, personaName, plural, ruleName } from './types'
-import type { Conn, Finding, PersonaRun, PersonaStatus, Run, RunListItem, Step, StepRef } from './types'
+import { EVIDENCE_WORD, PERSONAS, PERSONA_IDS, VERDICT_WORD, personaName, plural, ruleName } from './types'
+import type { Conn, EvidenceGrade, Finding, PersonaRun, PersonaStatus, Run, RunListItem, Step, StepRef } from './types'
 
 interface Props {
   run: Run
@@ -189,7 +189,14 @@ function ReviewerSubtitle({ run, findings }: { run: Run; findings: Finding[] }) 
     <div className="subtitle divide-y divide-bar-rule" aria-label="AI design reviewer">
       {reviewed.map((r) => (
         <div key={r.finding_id} className="flex flex-col gap-1 px-4 py-3">
-          <p className="text-sm font-bold">AI design reviewer: {VERDICT_WORD[r.verdict].toLowerCase()}</p>
+          <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
+            <span>AI design reviewer: {VERDICT_WORD[r.verdict].toLowerCase()}</span>
+            {r.evidence_grade && (
+              <span className={`rounded-sm px-1.5 text-xs ${r.evidence_grade === 'measured' ? 'bg-success text-paper' : r.evidence_grade === 'observed' ? 'bg-medium text-ink' : 'bg-paper-3 text-ink-2'}`}>
+                {EVIDENCE_WORD[r.evidence_grade]}
+              </span>
+            )}
+          </p>
           <p className="wrap-break-word">{r.note}</p>
           <p className="subtitle-muted text-sm wrap-break-word">Fix: {r.fix}</p>
           <p className="subtitle-muted text-sm">Rule: {ruleName(r.rule)}</p>
@@ -354,7 +361,12 @@ function Roster({ run, conn }: { run: Run; conn: Conn }) {
               <span className="font-bold">{PERSONAS[id].name}</span>
               <PersonaState pr={run.runId ? run.byPersona[id] : undefined} started={!!run.runId} conn={conn} />
             </div>
-            <p className="text-sm text-muted">{PERSONAS[id].trait}</p>
+            <p className="text-sm text-muted">
+              {PERSONAS[id].trait}
+              {PERSONAS[id].patience != null && (
+                <span className="ml-1 text-ink-2">(abandons after {PERSONAS[id].patience} redundant steps)</span>
+              )}
+            </p>
           </li>
         ))}
       </ul>

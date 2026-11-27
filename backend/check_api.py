@@ -45,7 +45,8 @@ review_prompts = []
 def fake_ask(prompt, schema):
     if schema is agent_run.Reviews:
         review_prompts.append(prompt)
-        review = {"verdict": "confirmed", "rule": "hallmark, focus", "note": "No ring on the field.", "fix": "Add one."}
+        review = {"verdict": "confirmed", "evidence_grade": "observed", "rule": "hallmark, focus",
+                  "note": "No ring on the field.", "fix": "Add one."}
         return schema(reviews=[{"finding_id": "f-001", **review}, {"finding_id": "f-001", **review, "verdict": "disputed"},
                                {"finding_id": "f-404", **review}])
     if schema is agent_run.Extracted:
@@ -118,8 +119,8 @@ assert client.get(found[2]["screenshot"]).content == b"jpeg"
 report = got[-3]["report"]
 # AI review: one call with the screenshots attached; unknown and repeated ids dropped; rule names resolved to the rule
 focus_rule = next(r for r in agent_run.REVIEW_RULES if r.startswith("hallmark, focus"))
-assert got[-2]["reviews"] == [{"finding_id": "f-001", "verdict": "confirmed", "rule": focus_rule,
-                               "note": "No ring on the field.", "fix": "Add one."}], got[-2]
+assert got[-2]["reviews"] == [{"finding_id": "f-001", "verdict": "confirmed", "evidence_grade": "observed",
+                               "rule": focus_rule, "note": "No ring on the field.", "fix": "Add one."}], got[-2]
 assert len(review_prompts) == 1 and any(not isinstance(p, str) for p in review_prompts[0])
 lows = [f for f in report["findings"] if f["issue"] == "No feedback after adding to cart"]
 assert len(lows) == 1 and lows[0]["personas"] == ["first-time", "low-vision", "power-user"], lows  # merged across personas

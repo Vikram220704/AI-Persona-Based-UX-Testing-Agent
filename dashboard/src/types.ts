@@ -7,10 +7,12 @@ export type Outcome = 'completed' | 'abandoned' | 'timeout' | 'error'
 
 export type ReviewStatus = 'pending' | 'accepted' | 'rejected' | 'needs_info'
 export type Verdict = 'confirmed' | 'disputed' | 'unsure'
+export type EvidenceGrade = 'measured' | 'observed' | 'inferred'
 
 export interface AIReview {
   finding_id: string
   verdict: Verdict
+  evidence_grade?: EvidenceGrade
   rule: string
   note: string
   fix: string
@@ -93,10 +95,10 @@ export type Conn = 'idle' | 'starting' | 'connecting' | 'live' | 'reconnecting' 
 
 export type StepRef = { persona: string; step_num: number }
 
-export const PERSONAS: Record<string, { name: string; short: string; trait: string }> = {
+export const PERSONAS: Record<string, { name: string; short: string; trait: string; patience?: number }> = {
   'first-time': { name: 'First-time user', short: 'First-time', trait: 'Reads every label, hesitates on anything unfamiliar' },
   'low-vision': { name: 'Low-vision user', short: 'Low-vision', trait: 'Needs large text and high contrast, tabs through the page' },
-  'power-user': { name: 'Impatient power user', short: 'Power user', trait: 'Skips help text, wants the fewest steps to done' },
+  'power-user': { name: 'Impatient power user', short: 'Power user', trait: 'Skips help text, wants the fewest steps to done', patience: 4 },
 }
 export const PERSONA_IDS = Object.keys(PERSONAS)
 
@@ -109,6 +111,7 @@ export const JOURNEYS: Record<Journey, string> = { full: 'full checkout', short:
 export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low']
 
 export const VERDICT_WORD: Record<Verdict, string> = { confirmed: 'Confirmed', disputed: 'Disputed', unsure: 'Unsure' }
+export const EVIDENCE_WORD: Record<EvidenceGrade, string> = { measured: 'Measured', observed: 'Observed', inferred: 'Inferred' }
 
 // "hallmark, focus: every interactive element ..." -> "hallmark, focus"
 export const ruleName = (rule: string) => rule.split(':')[0]
