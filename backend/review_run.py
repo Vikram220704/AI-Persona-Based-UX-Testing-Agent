@@ -1,5 +1,5 @@
 """Run only the AI design review on a finished run: rewrites report.json and puts the ai_review event before
-run_complete in events.jsonl. One Gemini request.
+run_complete in events.jsonl. One Azure OpenAI request.
 
     python -m backend.review_run run_20261127_222406
     python -m backend.review_run run_mock

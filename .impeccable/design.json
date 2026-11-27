@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-11-27T15:10:00Z",
-  "title": "Design System: Persona UX Testing",
+  "title": "Design System: WhoClicks",
   "extensions": {
     "colorMeta": {
       "paper": { "role": "neutral", "displayName": "Cool Paper", "canonical": "oklch(98.5% 0.004 240)" },

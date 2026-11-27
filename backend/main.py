@@ -16,11 +16,12 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 from agent import run as agent_run
+from agent.personas import DEFAULT_PERSONAS
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-ALL_PERSONAS = list(agent_run.PERSONAS)
+ALL_PERSONAS = DEFAULT_PERSONAS
 NAME = re.compile(r"[\w.-]+")
 MOCK = "run_mock"
 MOCK_DIR = agent_run.ROOT / "demo_cache" / "saucedemo"  # a real run, cached by backend/cache_demo.py
@@ -97,6 +98,15 @@ async def stream(run_id: str = MOCK):
     return EventSourceResponse(gen())
 
 
+@app.get("/api/personas")
+def list_personas():
+    return [
+        {"id": pid, "name": p["name"], "goal": p["goal"], "traits": p["traits"], "rules": p["rules"],
+         "default": pid in DEFAULT_PERSONAS}
+        for pid, p in agent_run.PERSONAS.items()
+    ]
+
+
 @app.get("/api/runs")
 def list_runs():
     metas = [read_json(p / "meta.json") for p in [*agent_run.RUNS.glob("*/"), MOCK_DIR]]
@@ -106,6 +116,14 @@ def list_runs():
         key=lambda m: m["started_at"] or "",
         reverse=True,
     )
+
+
+def _findings(path) -> list[dict]:
+    """The run's findings: the report's merged ones when there is a report, else each persona's own."""
+    report = read_json(path / "report.json") or {}
+    if isinstance(report, dict) and report.get("findings"):
+        return report["findings"]
+    return [f for p in path.glob("persona_*.json") for f in (read_json(p) or {}).get("findings", [])]
 
 
 @app.get("/api/runs/{run_id}")
@@ -140,6 +158,37 @@ def review_finding(run_id: str, finding_id: str, body: ReviewFinding):
     return reviews[finding_id]
 
 
+def _accepted(path) -> tuple[list[str], list[dict], dict[str, dict]]:
+    """The accepted findings' ids and records (merged ones from the report when there is one) and the persona results."""
+    results = {p.stem.removeprefix("persona_"): read_json(p) for p in path.glob("persona_*.json")}
+    report = read_json(path / "report.json") or {}
+    fixes = {r["finding_id"]: r.get("fix", "") for r in (report.get("ai_reviews") or [])} if isinstance(report, dict) else {}
+    reviews = read_json(path / "reviews.json", {})
+    accepted = [{**f, "suggested_fix": f.get("suggested_fix") or fixes.get(f["id"], "")}
+                for f in _findings(path) if reviews.get(f["id"], {}).get("status") == "accepted"]
+    return sorted(f["id"] for f in accepted), accepted, results
+
+
+@app.get("/api/runs/{run_id}/fix-impact")
+def get_fix_impact(run_id: str):
+    path = run_dir(run_id)
+    ids, _, _ = _accepted(path)
+    cached = read_json(path / "fix_impact.json") or {}
+    return {"accepted": ids, "impacts": cached.get("impacts") if cached.get("ids") == ids else None}
+
+
+@app.post("/api/runs/{run_id}/fix-impact")
+def project_fix_impact(run_id: str):
+    path = run_dir(run_id)
+    ids, accepted, results = _accepted(path)
+    try:
+        impacts = agent_run.project_fixes(accepted, results)
+    except Exception as e:
+        raise HTTPException(502, f"projection failed: {e}") from e
+    (path / "fix_impact.json").write_text(json.dumps({"ids": ids, "impacts": impacts}, indent=2), encoding="utf-8")
+    return {"accepted": ids, "impacts": impacts}
+
+
 @app.get("/api/screenshots/{run_id}/{filename}")
 def screenshot(run_id: str, filename: str):
     folder = run_dir(run_id) / "screenshots"
@@ -154,41 +203,6 @@ def _run_findings(rid: str) -> list[dict]:
     personas = {p.stem.removeprefix("persona_"): read_json(p) for p in path.glob("persona_*.json")}
     return sorted((f for p in personas.values() for f in p.get("findings", [])),
                   key=lambda f: agent_run.SEVERITY.index(f["severity"]))
-
-
-@app.get("/api/runs/compare")
-def compare_runs(before: str, after: str):
-    """Side-by-side comparison of two runs: KPI deltas and findings diff."""
-    b_meta, a_meta = read_json(run_dir(before) / "meta.json", {}), read_json(run_dir(after) / "meta.json", {})
-    b_report, a_report = read_json(run_dir(before) / "report.json", {}), read_json(run_dir(after) / "report.json", {})
-    b_findings, a_findings = _run_findings(before), _run_findings(after)
-
-    def kpis(meta, report, findings):
-        personas = report.get("personas", {})
-        completed = sum(1 for p in personas.values() if p.get("completed")) if personas else 0
-        total = len(personas) if personas else len(meta.get("personas", []))
-        steps = [p.get("steps_taken", 0) for p in personas.values()] if personas else []
-        return {
-            "completion_rate": completed / max(total, 1),
-            "total_personas": total,
-            "completed": completed,
-            "avg_steps": round(sum(steps) / max(len(steps), 1), 1),
-            "finding_count": len(findings),
-            "critical": sum(1 for f in findings if f["severity"] == "critical"),
-            "high": sum(1 for f in findings if f["severity"] == "high"),
-        }
-
-    b_issues = {f["issue"].lower().strip() for f in b_findings}
-    a_issues = {f["issue"].lower().strip() for f in a_findings}
-    resolved = [f for f in b_findings if f["issue"].lower().strip() not in a_issues]
-    new = [f for f in a_findings if f["issue"].lower().strip() not in b_issues]
-    persistent = [f for f in a_findings if f["issue"].lower().strip() in b_issues]
-
-    return {
-        "before": {"run_id": before, "meta": b_meta, "kpis": kpis(b_meta, b_report, b_findings)},
-        "after": {"run_id": after, "meta": a_meta, "kpis": kpis(a_meta, a_report, a_findings)},
-        "diff": {"resolved": resolved, "new": new, "persistent": persistent},
-    }
 
 
 @app.get("/api/runs/{run_id}/export")

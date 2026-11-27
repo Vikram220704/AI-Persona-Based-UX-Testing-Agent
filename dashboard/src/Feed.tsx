@@ -369,7 +369,7 @@ function Roster({ run, conn }: { run: Run; conn: Conn }) {
   return (
     <div className="flex flex-col gap-3">
       <ul className="divide-y divide-rule border-2 border-ink bg-paper">
-        {PERSONA_IDS.map((id) => (
+        {(run.personas.length ? run.personas.filter((id) => PERSONAS[id]) : PERSONA_IDS).map((id) => (
           <li key={id} className="flex flex-col gap-1 p-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="font-bold">{PERSONAS[id].name}</span>

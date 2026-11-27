@@ -1,7 +1,7 @@
-"""Run personas against a URL with browser-use + Gemini as a LangGraph chain (one node per persona, then a report
-node, then an AI design review node). Emits the DESIGN_PLAN.md SSE events and persists runs/<run_id>/.
+"""Run personas against a URL with browser-use + Azure OpenAI as a LangGraph chain (one node per persona, then a
+report node, then an AI design review node). Emits the DESIGN_PLAN.md SSE events and persists runs/<run_id>/.
 
-    python -m agent.run [url] [persona ...] [--short]
+    python -m agent.run [url] [persona ...] [--short] [--account=problem_user]
 """
 import asyncio
 import itertools
@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from agent.personas import PERSONAS, TASKS, system_message
+from agent.personas import BASELINE, DEFAULT_ACCOUNT, DEFAULT_PERSONAS, PERSONAS, TASKS, system_message
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
@@ -134,6 +134,21 @@ class Reviews(BaseModel):
     reviews: list[AIReview]
 
 
+class Impact(BaseModel):
+    finding_id: str
+    before: str = Field(description="what the issue cost this persona at that action, from the log, one sentence")
+    after: str = Field(description=(
+        "what this persona would most likely have done at that action with the fix in place, one concrete sentence "
+        "in the past conditional, e.g. 'would have seen \"Added to cart\" and gone straight to checkout'"))
+    steps_saved: int = Field(description="steps in the log spent only because of this issue, which the fix removes; 0 if none")
+    unblocks: bool = Field(description="true only if this issue is the reason the persona abandoned, timed out or failed")
+
+
+class Impacts(BaseModel):
+    impacts: list[Impact]
+
+
+
 def _azure_client() -> AzureOpenAI:
     return AzureOpenAI(
         azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"],
@@ -179,13 +194,14 @@ class StepHandler(logging.Handler):
             self.on_step(code, error)
 
 
-def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path, emit) -> dict:
+def run_persona(run_id: str, persona: str, url: str, journey: str, account: str, run_dir: Path, emit) -> dict:
     workspace = run_dir / "workspace" / persona
     state = workspace / ".browser-use"
     shots, thoughts_log = state / "screenshots", state / "thoughts.jsonl"
     (state / "agent-workspace").mkdir(parents=True, exist_ok=True)
     # think() carries the thought inside its cell, so one step costs one model request
     shutil.copy(Path(__file__).with_name("repl_helpers.py"), state / "agent-workspace" / "agent_helpers.py")
+    (state / "start_url.txt").write_text(url, encoding="utf-8")
     steps, seen, read = [], set(), [0]
 
     def _collect_new_shots(n: int) -> list[str]:
@@ -217,6 +233,9 @@ def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path
             "code": code,
             "error": error or None,
         }
+        scans = [t["a11y"] for t in said if t.get("a11y")]
+        if scans:
+            step["a11y"] = scans
         steps.append(step)
         emit({"event": "step", "persona": persona, **{k: step[k] for k in ("step_num", "action", "thought", "screenshot")}})
 
@@ -228,7 +247,7 @@ def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path
         max_retries=6,
     )
     agent = Agent(
-        TASKS[journey].format(url=url),
+        TASKS[journey].format(url=url, account=account),
         OpenAIChatModel(MODEL, provider=OpenAIProvider(openai_client=azure_async)),
         browser=Browser("chromium", headless=True),
         workspace=workspace,
@@ -277,6 +296,7 @@ def extract_findings(persona: str, result: dict) -> list[dict]:
         f"step {s['step_num']}: action={s['action']!r} thought={s['thought']!r}"
         + (f" error={s['error']!r}" if s.get("error") else "")
         + (" [TOOL_RETRY]" if s.get("tool_retry") else "")
+        + "".join(f" a11y_scan={json.dumps(a)}" for a in s.get("a11y", []))
         for s in result["steps"])
     prompt = (
         f"You are a senior UX researcher reviewing a usability session.\nParticipant: {p['name']} ({p['traits']}).\n"
@@ -300,6 +320,13 @@ def extract_findings(persona: str, result: dict) -> list[dict]:
         "navigation, unexpected page transitions, or unclear labels. If a thought comments on something problematic "
         "and the participant simply moved on, that is STILL a finding — the participant adapted, but a real user "
         "might not. Extract it.\n\n"
+        "ACCESSIBILITY SCANS: Steps carrying a11y_scan include an automatic WCAG scan of the page the participant "
+        "saw at that step. For every participant, report each distinct measured problem it shows that the reported "
+        "list does not already cover, as category accessibility at the step where that page was first scanned, "
+        "quoting the measured numbers: text contrast below 4.5:1 (quote the text and ratio), controls without an "
+        "accessible name, form-control borders below 3:1. Report text below 16px only when it is body copy, prices "
+        "or form labels and only for participants whose traits mention reading or vision. One finding per problem "
+        "type per page, listing up to three examples; skip decorative or hidden text.\n\n"
         "STEP NUMBERS: For each finding, cite the EXACT step number from the session log where the evidence first "
         "appeared (the step whose thought or action first shows the problem). Do NOT default to step 1 unless the "
         "problem truly appeared at login. Cross-check with the log.\n\n"
@@ -445,19 +472,47 @@ def review_findings(findings: list[dict], results: dict[str, dict], run_dir: Pat
     return list(out.values())
 
 
+def project_fixes(findings: list[dict], results: dict[str, dict]) -> list[dict]:
+    """For the findings a human reviewer accepted: what each persona's journey would have looked like with the fix,
+    grounded in that persona's own step log. A projection, not a re-run."""
+    if not findings:
+        return []
+    involved = {p for f in findings for p in (f.get("personas") or [f["persona"]]) if p in results}
+    logs = "\n\n".join(
+        f"{PERSONAS[p]['name']} ({p}), outcome {results[p].get('outcome')}, summary: {results[p].get('summary')!r}\n"
+        + "\n".join(f"step {s['step_num']}: action={s['action']!r} thought={s['thought']!r}" for s in results[p]["steps"])
+        for p in sorted(involved))
+    issues = "\n".join(
+        f"{f['id']} [{f['severity']}] {', '.join(f.get('personas') or [f['persona']])} at step {f['step']}: {f['issue']}"
+        f" | fix: {f.get('suggested_fix') or 'not given'}" for f in findings)
+    prompt = (
+        "You are a senior UX researcher. A reviewer accepted these usability issues and the team will fix them. For "
+        "each one, project what the affected persona would have experienced at that action if the fix had been in "
+        "place. Ground every projection in that persona's own log: count steps_saved only from steps you can point "
+        "to (retries, detours, re-checks caused by this issue), and set unblocks only when the log shows this issue "
+        "is why the journey stopped. Stay within the action; do not promise the rest of the journey would succeed.\n\n"
+        f"Session logs:\n{logs}\n\nAccepted issues:\n{issues}")
+    known = {f["id"] for f in findings}
+    out = {}
+    for i in ask(prompt, Impacts).impacts:
+        if i.finding_id in known and i.finding_id not in out:
+            out[i.finding_id] = {**i.model_dump(), "steps_saved": max(0, i.steps_saved)}
+    return list(out.values())
+
+
 class RunState(TypedDict):
     results: Annotated[dict[str, dict], operator.or_]
     report: dict
 
 
-def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_dir: Path, emit):
+def build_graph(run_id: str, url: str, journey: str, account: str, personas: list[str], run_dir: Path, emit):
     """persona_1 -> persona_2 -> ... -> report -> review."""
 
     def persona_node(persona: str):
         def node(state: RunState) -> dict:
             emit({"event": "persona_started", "persona": persona})
             try:
-                result = run_persona(run_id, persona, url, journey, run_dir, emit)
+                result = run_persona(run_id, persona, url, journey, account, run_dir, emit)
             except Exception as e:
                 result = {"status": "error", "outcome": "error", "completed": False, "summary": "",
                           "error": f"{type(e).__name__}: {e}", "steps": [], "findings": []}
@@ -467,7 +522,8 @@ def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_di
                 if result["steps"][i - 1].get("error") and result["steps"][i]["action"] == result["steps"][i - 1]["action"]:
                     result["steps"][i - 1]["tool_retry"] = True
             try:
-                result["findings"] = extract_findings(persona, result)
+                if persona != BASELINE:  # the baseline stands for a scripted test, which sees only what breaks
+                    result["findings"] = extract_findings(persona, result)
             except Exception as e:
                 log.warning("findings extraction failed for %s: %s", persona, e)
             if result["outcome"] in ("abandoned", "timeout") and result["steps"]:  # not finishing is itself a finding
@@ -542,11 +598,12 @@ def new_run_id() -> str:
             pass
 
 
-def run(run_id: str, url: str, personas: list[str], on_event=lambda e: None, journey: str = "full") -> None:
+def run(run_id: str, url: str, personas: list[str], on_event=lambda e: None, journey: str = "full",
+        account: str = DEFAULT_ACCOUNT) -> None:
     run_dir = RUNS / run_id
     (run_dir / "screenshots").mkdir(parents=True, exist_ok=True)
-    meta = {"run_id": run_id, "url": url, "personas": personas, "journey": journey, "started_at": now(),
-            "finished_at": None, "status": "running"}
+    meta = {"run_id": run_id, "url": url, "personas": personas, "journey": journey, "account": account,
+            "started_at": now(), "finished_at": None, "status": "running"}
     write_json(run_dir / "meta.json", meta)
 
     with (run_dir / "events.jsonl").open("a", encoding="utf-8") as events:
@@ -560,7 +617,7 @@ def run(run_id: str, url: str, personas: list[str], on_event=lambda e: None, jou
         emit({"event": "run_started", "url": url, "personas": personas, "journey": journey})
         results = {}
         try:
-            results = build_graph(run_id, url, journey, personas, run_dir, emit).invoke({"results": {}})["results"]
+            results = build_graph(run_id, url, journey, account, personas, run_dir, emit).invoke({"results": {}})["results"]
         except Exception as e:
             emit({"event": "error", "message": f"{type(e).__name__}: {e}"})
         failed = len(results) < len(personas) or any(r["outcome"] == "error" for r in results.values())
@@ -574,6 +631,7 @@ def run(run_id: str, url: str, personas: list[str], on_event=lambda e: None, jou
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "--short"]
-    run(new_run_id(), args[0] if args else "https://www.saucedemo.com", args[1:] or list(PERSONAS),
-        lambda e: print(json.dumps(e), flush=True), "short" if "--short" in sys.argv else "full")
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    account = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--account=")), DEFAULT_ACCOUNT)
+    run(new_run_id(), args[0] if args else "https://www.saucedemo.com", args[1:] or DEFAULT_PERSONAS,
+        lambda e: print(json.dumps(e), flush=True), "short" if "--short" in sys.argv else "full", account)

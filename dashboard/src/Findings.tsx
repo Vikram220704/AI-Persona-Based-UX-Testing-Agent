@@ -24,7 +24,7 @@ const DECISIONS: [Exclude<ReviewStatus, 'pending'>, string][] = [
   ['needs_info', 'Needs info'],
 ]
 
-type Review = { status: ReviewStatus; notes: string }
+export type Review = { status: ReviewStatus; notes: string }
 
 export const SeverityTag = ({ severity }: { severity: Severity }) => (
   <span className={`inline-block rounded-sm px-2 text-sm font-bold whitespace-nowrap ${SEVERITY_STYLE[severity]}`}>
@@ -76,8 +76,9 @@ export function Findings(props: {
   onClearHighlight: () => void
   canShow: (ref: StepRef) => boolean
   onShowStep: (ref: StepRef) => void
+  onReviews?: (reviews: Record<string, Review>) => void
 }) {
-  const { findings, aiReviews, aiReviewError, merged, running, runId, filter, onFilter, highlight, onClearHighlight, canShow, onShowStep } = props
+  const { findings, aiReviews, aiReviewError, merged, running, runId, filter, onFilter, highlight, onClearHighlight, canShow, onShowStep, onReviews } = props
   const [open, setOpen] = useState<string | null>(null)
   const [reviews, setReviews] = useState<Record<string, Review>>({})
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -91,6 +92,8 @@ export function Findings(props: {
       .then(setReviews)
       .catch(() => {})
   }, [runId])
+
+  useEffect(() => onReviews?.(reviews), [reviews, onReviews])
 
   async function decide(id: string, status: ReviewStatus, notes = drafts[id] ?? reviews[id]?.notes ?? '') {
     setSaving(id)
@@ -127,7 +130,8 @@ export function Findings(props: {
   )
   const filters: [string | null, string, number][] = [
     [null, 'All', findings.length],
-    ...PERSONA_IDS.map((id) => [id, personaShort(id), findings.filter((f) => findingPersonas(f).includes(id)).length] as [string, string, number]),
+    ...PERSONA_IDS.map((id) => [id, personaShort(id), findings.filter((f) => findingPersonas(f).includes(id)).length] as [string, string, number])
+      .filter(([id, , n]) => n > 0 || id === filter),
   ]
 
   return (

@@ -1,6 +1,7 @@
 browser-use>=1.0.0
 langgraph
-langchain-google-genai
+openai
+pydantic-ai-slim[openai]
 fastapi
 uvicorn
 sse-starlette

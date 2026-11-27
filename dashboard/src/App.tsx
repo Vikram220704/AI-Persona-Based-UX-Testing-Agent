@@ -1,10 +1,12 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
-import { CompareView } from './Compare'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { BaselineVsPersonas } from './Baseline'
 import { Feed, snippet } from './Feed'
 import { Findings } from './Findings'
+import type { Review } from './Findings'
+import { FixImpact } from './FixImpact'
 import { Home } from './Home'
 import { ReportView } from './Report'
-import { JOURNEYS, PERSONA_IDS, personaName, plural } from './types'
+import { DEFAULT_PERSONAS, JOURNEYS, personaName, plural } from './types'
 import type { AIReview, Conn, Journey, PersonaRun, Run, RunEvent, RunListItem, Step, StepRef } from './types'
 
 const emptyRun = (): Run => ({
@@ -101,9 +103,14 @@ export default function App() {
   const [history, setHistory] = useState<RunListItem[]>([])
   const [pinned, setPinned] = useState<StepRef | null>(null)
   const [journey, setJourney] = useState<Journey>('full')
-  const [cast, setCast] = useState<string[]>(PERSONA_IDS)
+  const [cast, setCast] = useState<string[]>(DEFAULT_PERSONAS)
   const [filter, setFilter] = useState<string | null>(() => new URLSearchParams(location.search).get('findings'))
   const [highlight, setHighlight] = useState<{ ids: string[]; issue: string } | null>(null)
+  const [accepted, setAccepted] = useState<string[]>([])
+  const keepAccepted = useCallback(
+    (reviews: Record<string, Review>) => setAccepted(Object.keys(reviews).filter((id) => reviews[id].status === 'accepted')),
+    [],
+  )
   const source = useRef<EventSource | null>(null)
   const urlField = useRef<HTMLInputElement>(null)
 
@@ -292,10 +299,10 @@ export default function App() {
         <div className="mx-auto flex max-w-page flex-col gap-x-8 gap-y-3 px-4 py-3 md:px-8 lg:flex-row lg:items-end">
           <Brand className="text-lg font-bold whitespace-nowrap lg:pb-2">
             {idle ? (
-              'Persona UX Testing'
+              'WhoClicks'
             ) : (
               <button type="button" className="cursor-pointer hover:text-ink-2" onClick={reset} title="Back to the home page">
-                Persona UX Testing
+                WhoClicks
               </button>
             )}
           </Brand>
@@ -391,9 +398,6 @@ export default function App() {
                 urlField.current?.select()
               }}
             />
-            <div className="mx-auto w-full max-w-page px-4 pb-20 md:px-8">
-              <CompareView history={history} />
-            </div>
           </>
         ) : (
           <>
@@ -407,6 +411,7 @@ export default function App() {
               onPin={setPinned}
             />
             <ReportView run={run} running={busy} onShowFindings={showFindings} />
+            {run.complete && <BaselineVsPersonas run={run} />}
             {run.runId && (
               <>
                 <Findings
@@ -423,10 +428,12 @@ export default function App() {
                   onClearHighlight={() => setHighlight(null)}
                   canShow={(ref) => !!findStep(ref)}
                   onShowStep={showStep}
+                  onReviews={keepAccepted}
                 />
+                {run.complete && run.findings.length > 0 && <FixImpact run={run} accepted={accepted} />}
                 {run.complete && run.findings.length > 0 && (
                   <section id="export-h" className="flex flex-col gap-4">
-                    <h2 className="text-lg font-bold">Export &amp; Compare</h2>
+                    <h2 className="text-lg font-bold">Export</h2>
                     <div className="flex flex-wrap gap-3">
                       <a href={`/api/runs/${encodeURIComponent(run.runId)}/export?fmt=csv`}
                          className="btn btn-line" download>
@@ -437,7 +444,6 @@ export default function App() {
                         Export Jira JSON
                       </a>
                     </div>
-                    <CompareView history={history} />
                   </section>
                 )}
               </>
@@ -494,7 +500,9 @@ function SectionNav({ run, busy }: { run: Run; busy: boolean }) {
   const items: { id: string; label: string; enabled: boolean }[] = [
     { id: 'now-h', label: 'Replay', enabled: true },
     { id: 'report-h', label: 'Report', enabled: hasReport },
+    { id: 'baseline', label: 'Baseline', enabled: run.complete },
     { id: 'findings-h', label: 'Review', enabled: hasFindings },
+    { id: 'impact', label: 'Fix impact', enabled: run.complete && hasFindings },
     { id: 'export-h', label: 'Export', enabled: run.complete && hasFindings },
   ]
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
   <title id="title">How a persona test runs</title>
-  <desc id="desc">A LangGraph graph runs three browser-use persona agents on Gemini Flash-Lite in sequence against Sauce Demo, each looping observe, think, act, then a report node merges findings and writes a cross-persona synthesis. Events are saved under runs/ and streamed by FastAPI over Server-Sent Events to the React dashboard.</desc>
+  <desc id="desc">A LangGraph graph runs a Baseline tester, which checks the checkout like a scripted functional test, and then the included browser-use persona agents on Azure OpenAI in sequence against the site under test, each looping observe, think, act with an automatic accessibility scan on every page. A report node merges findings and writes a cross-persona synthesis, and an AI review node checks every finding against its screenshot and design rules. Events and files are saved under runs/ and served by FastAPI, over Server-Sent Events, to the React dashboard, which shows what the personas found that the baseline missed, and where a human accepts or rejects findings and sees the projected impact of the accepted fixes.</desc>
   <defs>
     <style>
       @font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; src: url("../dashboard/public/fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2"); }
@@ -29,55 +29,58 @@
   <rect width="1600" height="900" fill="#f8fafd" />
 
   <text x="40" y="66" class="h1">How a persona test runs</text>
-  <text x="40" y="100" class="lede">Three AI personas shop a real site in a real browser, think aloud at every step, and report the friction they hit.</text>
+  <text x="40" y="100" class="lede">AI personas shop a real site in a real browser, think aloud at every step, and report the friction they hit.</text>
 
-  <!-- LangGraph: one node per persona, in sequence, then the report node -->
+  <!-- LangGraph: one node per included persona, in sequence, then report and AI review -->
   <rect x="40" y="130" width="1000" height="740" fill="#f8fafd" stroke="#121921" stroke-width="3" />
   <text x="60" y="166" class="h2">LangGraph StateGraph</text>
-  <text x="318" y="166" class="s">agent/run.py: one node per persona, run one after another</text>
+  <text x="318" y="166" class="s">agent/run.py: the Baseline tester, then one node per persona, then report and AI review</text>
 
   <g>
-    <rect x="60" y="185" width="80" height="52" rx="26" fill="#121921" />
-    <text x="100" y="217" class="b c on-ink" font-weight="700">START</text>
-    <rect x="184" y="185" width="150" height="52" rx="6" fill="#f8fafd" stroke="#bb167c" stroke-width="3" />
-    <text x="259" y="218" class="h3 c">First-time</text>
-    <rect x="378" y="185" width="150" height="52" rx="6" fill="#f8fafd" stroke="#121921" stroke-width="2" />
-    <text x="453" y="218" class="h3 c">Low-vision</text>
-    <rect x="572" y="185" width="150" height="52" rx="6" fill="#f8fafd" stroke="#121921" stroke-width="2" />
-    <text x="647" y="218" class="h3 c">Power user</text>
-    <rect x="766" y="185" width="140" height="52" rx="6" fill="#ebf1f5" stroke="#121921" stroke-width="2" />
-    <text x="836" y="218" class="h3 c">Report</text>
-    <rect x="950" y="185" width="70" height="52" rx="26" fill="#121921" />
-    <text x="985" y="217" class="b c on-ink" font-weight="700">END</text>
+    <rect x="60" y="185" width="70" height="52" rx="26" fill="#121921" />
+    <text x="95" y="217" class="b c on-ink" font-weight="700">START</text>
+    <rect x="158" y="185" width="128" height="52" rx="6" fill="#f8fafd" stroke="#121921" stroke-width="2" />
+    <text x="222" y="218" class="h3 c">Baseline</text>
+    <rect x="312" y="185" width="128" height="52" rx="6" fill="#f8fafd" stroke="#bb167c" stroke-width="3" />
+    <text x="376" y="218" class="h3 c">First-time</text>
+    <rect x="466" y="185" width="104" height="52" rx="6" fill="#f8fafd" stroke="#121921" stroke-width="2" stroke-dasharray="5 4" />
+    <text x="518" y="218" class="h3 c">+ 4 more</text>
+    <rect x="594" y="185" width="110" height="52" rx="6" fill="#ebf1f5" stroke="#121921" stroke-width="2" />
+    <text x="649" y="218" class="h3 c">Report</text>
+    <rect x="728" y="185" width="140" height="52" rx="6" fill="#ebf1f5" stroke="#121921" stroke-width="2" />
+    <text x="798" y="218" class="h3 c">AI review</text>
+    <rect x="894" y="185" width="70" height="52" rx="26" fill="#121921" />
+    <text x="929" y="217" class="b c on-ink" font-weight="700">END</text>
     <g stroke="#121921" stroke-width="2" marker-end="url(#ink)">
-      <line x1="142" y1="211" x2="182" y2="211" />
-      <line x1="336" y1="211" x2="376" y2="211" />
-      <line x1="530" y1="211" x2="570" y2="211" />
-      <line x1="724" y1="211" x2="764" y2="211" />
-      <line x1="908" y1="211" x2="948" y2="211" />
+      <line x1="132" y1="211" x2="156" y2="211" />
+      <line x1="288" y1="211" x2="310" y2="211" />
+      <line x1="442" y1="211" x2="464" y2="211" />
+      <line x1="572" y1="211" x2="592" y2="211" />
+      <line x1="704" y1="211" x2="726" y2="211" />
+      <line x1="870" y1="211" x2="892" y2="211" />
     </g>
   </g>
 
   <!-- zoom into one persona node -->
   <g stroke="#bb167c" stroke-width="1.5" stroke-dasharray="6 5">
-    <line x1="184" y1="239" x2="60" y2="265" />
-    <line x1="334" y1="239" x2="1020" y2="265" />
+    <line x1="312" y1="239" x2="60" y2="265" />
+    <line x1="440" y1="239" x2="1020" y2="265" />
   </g>
   <rect x="60" y="265" width="960" height="430" fill="#f8fafd" stroke="#bb167c" stroke-width="2" />
   <text x="80" y="297" class="h3">Inside every persona node: browser-use 1.0 agent, one loop per step</text>
 
   <!-- the observe, think, act loop -->
   <rect x="80" y="315" width="300" height="130" fill="#ebf1f5" stroke="#121921" stroke-width="2" />
-  <text x="100" y="347" class="h3">Sauce Demo</text>
+  <text x="100" y="347" class="h3">Site under test</text>
   <text x="100" y="374" class="m">www.saucedemo.com</text>
-  <text x="100" y="399" class="b">the real store, in Chromium,</text>
-  <text x="100" y="421" class="b">driven by browser-use</text>
+  <text x="100" y="399" class="b">the real store, in headless</text>
+  <text x="100" y="421" class="b">Chromium, driven by browser-use</text>
 
   <rect x="440" y="315" width="300" height="130" fill="#f8fafd" stroke="#121921" stroke-width="2" />
   <text x="460" y="347" class="h3">Observe</text>
-  <text x="460" y="374" class="m">screenshot(), page_info()</text>
-  <text x="460" y="399" class="b">read-only js(): contrast ratios,</text>
-  <text x="460" y="421" class="b">Tab focus, accessible names</text>
+  <text x="460" y="374" class="m">a11y_scan(), tab_through()</text>
+  <text x="460" y="399" class="b">screenshot and WCAG scan on</text>
+  <text x="460" y="421" class="b">every new page, for every persona</text>
 
   <rect x="440" y="485" width="300" height="130" fill="#d4f3fc" stroke="#121921" stroke-width="2" />
   <text x="460" y="517" class="h3">Think</text>
@@ -87,9 +90,9 @@
 
   <rect x="80" y="485" width="300" height="130" fill="#f8fafd" stroke="#121921" stroke-width="2" />
   <text x="100" y="517" class="h3">Act</text>
-  <text x="100" y="544" class="m">click_at_xy(), fill_input()</text>
-  <text x="100" y="567" class="m">type_text(), press_key("Tab")</text>
-  <text x="100" y="591" class="b">as a person would, no URL jumps</text>
+  <text x="100" y="544" class="m">click("Add to cart")</text>
+  <text x="100" y="567" class="m">type_into(), press_key()</text>
+  <text x="100" y="591" class="b">by visible label, no URL jumps</text>
 
   <g stroke="#bb167c" stroke-width="4" marker-end="url(#hot)">
     <line x1="382" y1="380" x2="434" y2="380" />
@@ -99,10 +102,10 @@
   </g>
 
   <rect x="780" y="315" width="220" height="130" fill="#121921" />
-  <text x="798" y="347" class="h3 on-ink">Gemini Flash-Lite</text>
+  <text x="798" y="347" class="h3 on-ink">Azure OpenAI</text>
   <text x="798" y="374" class="b on-ink-2">writes each step as</text>
   <text x="798" y="396" class="b on-ink-2">one Python REPL cell,</text>
-  <text x="798" y="420" class="b on-ink-2">paced to the free tier</text>
+  <text x="798" y="420" class="b on-ink-2">through pydantic-ai</text>
 
   <rect x="780" y="485" width="220" height="130" fill="#f8fafd" stroke="#121921" stroke-width="2" />
   <text x="798" y="517" class="h3">Persona prompt</text>
@@ -115,62 +118,67 @@
     <line x1="778" y1="430" x2="746" y2="490" />
   </g>
 
-  <text x="80" y="650" class="b">Up to 30 steps or 300 seconds per persona. Each step log line becomes a step event</text>
-  <text x="80" y="674" class="b">carrying the thought, the action and the screenshot.</text>
+  <text x="80" y="650" class="b">Up to 50 steps or 420 seconds per persona. Each step becomes a step event carrying</text>
+  <text x="80" y="674" class="b">the thought, the action, the screenshot and the page&#8217;s accessibility scan.</text>
 
-  <!-- analysis after each persona, then the report node -->
+  <!-- analysis after each persona, then the report and AI review nodes -->
   <line x1="295" y1="697" x2="295" y2="713" stroke="#121921" stroke-width="2" marker-end="url(#ink)" />
   <rect x="60" y="715" width="470" height="135" fill="#ebf1f5" stroke="#121921" stroke-width="2" />
   <text x="80" y="746" class="h3">After each persona</text>
-  <text x="80" y="773" class="b">Structured result: completed, findings, summary.</text>
-  <text x="80" y="797" class="b">An LLM pass drops automation artifacts and adds</text>
-  <text x="80" y="821" class="b">friction the persona only voiced in its thoughts.</text>
-  <text x="80" y="843" class="s">Giving up or timing out is itself a critical finding.</text>
+  <text x="80" y="771" class="b">Structured result: completed, findings, summary.</text>
+  <text x="80" y="793" class="b">An LLM pass drops automation artifacts and adds</text>
+  <text x="80" y="815" class="b">thought-only friction and measured scan issues.</text>
+  <text x="80" y="840" class="s">Not for the baseline. Giving up is a critical finding.</text>
 
   <line x1="532" y1="782" x2="546" y2="782" stroke="#121921" stroke-width="2" marker-end="url(#ink)" />
   <rect x="550" y="715" width="470" height="135" fill="#ebf1f5" stroke="#121921" stroke-width="2" />
-  <text x="570" y="746" class="h3">Report node</text>
-  <text x="570" y="773" class="b">Code merge: same category, text 80% similar,</text>
-  <text x="570" y="797" class="b">folds into one finding tagged with every persona.</text>
-  <text x="570" y="821" class="b">LLM synthesis: narrative, shared problems hit by</text>
-  <text x="570" y="843" class="s">two or more personas, the telling quote per persona.</text>
+  <text x="570" y="746" class="h3">Report and AI review nodes</text>
+  <text x="570" y="773" class="b">Merge: same category, 80% similar text.</text>
+  <text x="570" y="797" class="b">Synthesis: narrative, shared problems, quotes.</text>
+  <text x="570" y="821" class="b">AI review: each finding vs its screenshot and</text>
+  <text x="570" y="843" class="s">design rules: verdict, evidence grade, fix.</text>
 
   <!-- files, API, dashboard -->
   <line x1="1042" y1="220" x2="1076" y2="220" stroke="#121921" stroke-width="2" marker-end="url(#ink)" />
-  <rect x="1080" y="130" width="480" height="180" fill="#f8fafd" stroke="#121921" stroke-width="2" />
+  <rect x="1080" y="130" width="480" height="222" fill="#f8fafd" stroke="#121921" stroke-width="2" />
   <text x="1100" y="163" class="mb">runs/&lt;run_id&gt;/</text>
   <text x="1100" y="193" class="m">events.jsonl</text>
   <text x="1290" y="193" class="s">every event, in order</text>
   <text x="1100" y="217" class="m">persona_&lt;id&gt;.json</text>
-  <text x="1290" y="217" class="s">steps, findings, outcome</text>
+  <text x="1290" y="217" class="s">steps, scans, findings, outcome</text>
   <text x="1100" y="241" class="m">report.json</text>
-  <text x="1290" y="241" class="s">merged findings, synthesis</text>
-  <text x="1100" y="265" class="m">screenshots/</text>
-  <text x="1290" y="265" class="s">one JPEG per step</text>
-  <text x="1100" y="289" class="m">meta.json</text>
-  <text x="1290" y="289" class="s">url, journey, status</text>
+  <text x="1290" y="241" class="s">merged findings, AI reviews</text>
+  <text x="1100" y="265" class="m">reviews.json</text>
+  <text x="1290" y="265" class="s">human Accept / Reject / Needs info</text>
+  <text x="1100" y="289" class="m">fix_impact.json</text>
+  <text x="1290" y="289" class="s">projected outcome of the fixes</text>
+  <text x="1100" y="313" class="m">screenshots/</text>
+  <text x="1290" y="313" class="s">one JPEG per step</text>
+  <text x="1100" y="337" class="m">meta.json</text>
+  <text x="1290" y="337" class="s">url, personas, journey, status</text>
 
-  <line x1="1320" y1="312" x2="1320" y2="341" stroke="#121921" stroke-width="2" marker-end="url(#ink)" />
-  <rect x="1080" y="345" width="480" height="210" fill="#f8fafd" stroke="#121921" stroke-width="2" />
-  <text x="1100" y="377" class="h2">FastAPI</text>
-  <text x="1200" y="377" class="s">backend/main.py</text>
-  <text x="1100" y="407" class="m">POST /api/runs/start</text>
-  <text x="1100" y="430" class="s">runs the graph in its own thread; 409 while one runs</text>
-  <text x="1100" y="452" class="s">mock: true replays a cached real run at live pace</text>
-  <text x="1100" y="483" class="m">GET /api/runs/stream</text>
-  <text x="1100" y="506" class="s">Server-Sent Events: live, or replayed from events.jsonl</text>
-  <text x="1100" y="536" class="m">GET /api/runs, /api/runs/{id}, screenshots</text>
+  <line x1="1320" y1="354" x2="1320" y2="383" stroke="#121921" stroke-width="2" marker-end="url(#ink)" />
+  <rect x="1080" y="387" width="480" height="230" fill="#f8fafd" stroke="#121921" stroke-width="2" />
+  <text x="1100" y="419" class="h2">FastAPI</text>
+  <text x="1200" y="419" class="s">backend/main.py</text>
+  <text x="1100" y="449" class="m">POST /api/runs/start</text>
+  <text x="1100" y="472" class="s">runs the graph in its own thread; 409 while one runs</text>
+  <text x="1100" y="494" class="s">mock: true replays the cached demo run at live pace</text>
+  <text x="1100" y="525" class="m">GET /api/runs/stream</text>
+  <text x="1100" y="548" class="s">Server-Sent Events: live, or replayed from events.jsonl</text>
+  <text x="1100" y="579" class="m">GET /api/personas, /api/runs/{id}</text>
+  <text x="1100" y="603" class="m">PUT review, POST fix-impact, export</text>
 
-  <line x1="1320" y1="557" x2="1320" y2="611" stroke="#bb167c" stroke-width="4" marker-end="url(#hot)" />
-  <text x="1336" y="590" class="h3 accent">SSE</text>
-  <rect x="1080" y="615" width="480" height="255" fill="#121921" />
-  <text x="1100" y="649" class="h2 on-ink">React dashboard</text>
-  <text x="1306" y="649" class="s on-ink-2">Vite, React 19, one reducer</text>
-  <text x="1100" y="682" class="b on-ink">Live view: the screenshot beside the thought</text>
-  <text x="1100" y="708" class="b on-ink">Replay: a filmstrip per persona, arrow keys</text>
-  <text x="1100" y="734" class="b on-ink">Report: shared problems, &#8220;3/3 personas&#8230;&#8221;,</text>
-  <text x="1100" y="756" class="b on-ink">and how each persona did</text>
-  <text x="1100" y="782" class="b on-ink">Findings: worst first, filter by persona</text>
-  <text x="1100" y="826" class="m on-ink-2">run_started  persona_started  step  finding</text>
-  <text x="1100" y="850" class="m on-ink-2">persona_complete  report  run_complete  error</text>
+  <line x1="1320" y1="619" x2="1320" y2="653" stroke="#bb167c" stroke-width="4" marker-end="url(#hot)" />
+  <text x="1336" y="642" class="h3 accent">SSE</text>
+  <rect x="1080" y="657" width="480" height="213" fill="#121921" />
+  <text x="1100" y="689" class="h2 on-ink">React dashboard</text>
+  <text x="1306" y="689" class="s on-ink-2">Vite, React 19, one reducer</text>
+  <text x="1100" y="718" class="b on-ink">Home: persona library, earlier runs</text>
+  <text x="1100" y="741" class="b on-ink">Live feed: the screenshot beside the thought</text>
+  <text x="1100" y="764" class="b on-ink">Baseline vs personas: what a script misses</text>
+  <text x="1100" y="787" class="b on-ink">Report, AI verdicts, human Accept / Reject</text>
+  <text x="1100" y="810" class="b on-ink">Fix impact: before vs projected after</text>
+  <text x="1100" y="838" class="m on-ink-2">run_started persona_started step finding error</text>
+  <text x="1100" y="860" class="m on-ink-2">persona_complete report ai_review run_complete</text>
 </svg>

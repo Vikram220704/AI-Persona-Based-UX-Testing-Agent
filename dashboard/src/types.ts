@@ -97,11 +97,25 @@ export type Conn = 'idle' | 'starting' | 'connecting' | 'live' | 'reconnecting' 
 export type StepRef = { persona: string; step_num: number }
 
 export const PERSONAS: Record<string, { name: string; short: string; trait: string; patience?: number }> = {
+  baseline: { name: 'Baseline tester', short: 'Baseline', trait: 'A plain scripted checkout: reports only what breaks the journey' },
   'first-time': { name: 'First-time user', short: 'First-time', trait: 'Reads every label, hesitates on anything unfamiliar' },
   'low-vision': { name: 'Low-vision user', short: 'Low-vision', trait: 'Needs large text and high contrast, tabs through the page' },
   'power-user': { name: 'Impatient power user', short: 'Power user', trait: 'Skips help text, wants the fewest steps to done', patience: 4 },
+  elderly: { name: 'Elderly user', short: 'Elderly', trait: 'Reads slowly, needs larger text, worries about mistakes and payment safety' },
+  'non-native': { name: 'Non-native English speaker', short: 'Non-native', trait: 'Reads literally, trips on idioms, jargon and vague errors' },
 }
 export const PERSONA_IDS = Object.keys(PERSONAS)
+
+export interface PersonaProfile {
+  id: string
+  name: string
+  goal: string
+  traits: string
+  rules: string[]
+  default: boolean
+}
+export const BASELINE = 'baseline'
+export const DEFAULT_PERSONAS = [BASELINE, 'first-time', 'low-vision', 'power-user']
 
 export const personaName = (id: string) => PERSONAS[id]?.name ?? id
 export const personaShort = (id: string) => PERSONAS[id]?.short ?? id

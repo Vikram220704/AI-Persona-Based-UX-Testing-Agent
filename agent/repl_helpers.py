@@ -157,11 +157,64 @@ def tab_through(presses=12):
     return seen
 
 
+_scanned = set()
+
+
+def _blank(url):
+    return not url or url.startswith(("about:", "chrome:"))
+
+
+def _current_url():
+    """The page on screen; a still-blank tab is sent to the site under test, which the model sometimes skips."""
+    url = js("location.href")
+    start = os.path.join(os.environ["BU_STATE_DIR"], "start_url.txt")
+    if _blank(url) and os.path.exists(start):
+        from browser_harness.helpers import goto_url, wait_for_load
+        with open(start, encoding="utf-8") as f:
+            goto_url(f.read().strip())
+        wait_for_load()
+        time.sleep(1.5)  # readyState is complete before web fonts paint: screenshots otherwise show textless boxes
+        url = js("location.href")
+    return url
+
+
+def _page_scan(url):
+    """The accessibility scan of the page on screen, once per page, so every persona gets measured evidence."""
+    if _blank(url) or url in _scanned:
+        return None
+    _scanned.add(url)
+    try:
+        return {"url": url, **(js(_SCAN) or {})}
+    except Exception as e:
+        _debug(f"a11y scan failed: {e!r}")
+        return None
+
+
+class FirstLook(Exception):
+    """The persona's first cell is written before it has seen anything; it shows the page instead of running."""
+
+
 def think(thought, action):
     """Your in-character thought and the action you are about to take. The first line of every cell."""
     path = os.path.join(os.environ["BU_STATE_DIR"], "thoughts.jsonl")
+    entry = {"thought": thought, "action": action}
+    try:
+        url = _current_url()
+    except Exception as e:
+        _debug(f"opening the site failed: {e!r}")
+        url = None
+    if not os.path.exists(path) and not _blank(url):
+        open(path, "w").close()
+        print((js("document.body.innerText") or "")[:4000])
+        raise FirstLook("The site is open now and its text is printed above; nothing after think() ran. "
+                        "Call screenshot() if you need to see it, then start your next cell with think() about "
+                        "what is actually on the page.")
+    scan = _page_scan(url)
+    if scan:
+        entry["a11y"] = scan
+        print("[accessibility scan] " + json.dumps({k: v for k, v in scan.items() if k != "url"}))
     with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"thought": thought, "action": action}) + "\n")
+        f.write(json.dumps(entry) + "\n")
     with open(path, encoding="utf-8") as f:
         print(f"[step {sum(1 for _ in f)}]")
     try:
@@ -169,7 +222,7 @@ def think(thought, action):
         shots_dir = os.path.join(os.environ["BU_STATE_DIR"], "screenshots")
         os.makedirs(shots_dir, exist_ok=True)
         existing = [f for f in os.listdir(shots_dir) if f.endswith((".jpg", ".png"))]
-        if existing:  # skip step 1: page is about:blank before first navigation
+        if existing or not _blank(url):
             capture_screenshot(os.path.join(shots_dir, f"{len(existing):04d}.jpg"))
     except Exception:
         pass

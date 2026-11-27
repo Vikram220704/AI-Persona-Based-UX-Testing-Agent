@@ -1,4 +1,4 @@
-"""API contract check without Gemini or a browser: cached mock replay, 404s, screenshot path guard, and the real-run
+"""API contract check without a model or a browser: cached mock replay, 404s, screenshot path guard, and the real-run
 plumbing (LangGraph chain, findings extraction, merge, report, AI review) with run_persona and the LLM calls faked.
 
     python -m backend.check_api
@@ -22,7 +22,7 @@ HIGH = {"first-time": "Login hints are hidden at the bottom", "low-vision": "Foc
         "power-user": "No keyboard shortcut to log in"}
 
 
-def fake_persona(run_id, persona, url, journey, run_dir, emit):
+def fake_persona(run_id, persona, url, journey, account, run_dir, emit):
     release.wait(10)
     journeys.append(journey)
     (run_dir / "screenshots" / f"{persona}_step1.jpg").write_bytes(b"jpeg")
@@ -97,7 +97,9 @@ assert client.post("/api/runs/start", json={"url": "x", "journey": "long"}).stat
 
 # real-run plumbing: default personas, LangGraph chain, extraction, merge, report
 agent_run.run_persona, agent_run.ask = fake_persona, fake_ask
-run_id = client.post("/api/runs/start", json={"url": "https://www.saucedemo.com", "journey": "short"}).json()["run_id"]
+assert main.ALL_PERSONAS[0] == "baseline"
+run_id = client.post("/api/runs/start", json={"url": "https://www.saucedemo.com", "journey": "short",
+                                              "personas": ["first-time", "low-vision", "power-user"]}).json()["run_id"]
 assert client.post("/api/runs/start", json={"url": "https://www.saucedemo.com"}).status_code == 409
 release.set()
 got = events(run_id)

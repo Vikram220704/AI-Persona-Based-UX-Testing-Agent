@@ -1,5 +1,5 @@
 ---
-name: Persona UX Testing
+name: WhoClicks
 description: AI personas shop a real site, think aloud at every step and report the UX friction they hit.
 colors:
   paper: "oklch(98.5% 0.004 240)"
@@ -112,7 +112,7 @@ components:
     rounded: "{rounded.sm}"
 ---
 
-# Design System: Persona UX Testing
+# Design System: WhoClicks
 
 ## Overview
 
