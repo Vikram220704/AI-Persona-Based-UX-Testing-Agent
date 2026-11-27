@@ -25,17 +25,21 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const worst = (fs: Finding[]): Severity | null =>
   (['critical', 'high', 'medium', 'low'] as Severity[]).find((s) => fs.some((f) => f.severity === s)) ?? null
 
-export function Home({ history, onOpenRun, onReplay, onTestOwn }: {
+export function Home({ history, onOpenRun, onReplay, onTestOwn, cast, onCast }: {
   history: RunListItem[]
   onOpenRun: (runId: string) => void
   onReplay: () => void
   onTestOwn: () => void
+  cast: string[]
+  onCast: (ids: string[]) => void
 }) {
+  const flip = (id: string) =>
+    onCast(cast.includes(id) ? cast.filter((c) => c !== id) : PERSONA_IDS.filter((p) => p === id || cast.includes(p)))
   return (
     <>
       <section aria-labelledby="home-h" className="hero-wash">
         <div className="mx-auto flex max-w-page flex-col gap-6 px-4 pt-14 pb-10 md:px-8 md:pt-20">
-          <h1 id="home-h" className="max-w-[17ch] text-display font-semibold tracking-[-0.03em]">
+          <h1 id="home-h" className="max-w-[18ch] text-[clamp(2.5rem,5.6vw,4.6rem)] leading-[1.02] font-semibold tracking-[-0.03em]">
             Watch AI personas shop your site and say what gets in the way.
           </h1>
           <p className="max-w-[60ch] text-lg text-ink-2">
@@ -52,9 +56,44 @@ export function Home({ history, onOpenRun, onReplay, onTestOwn }: {
             </button>
             <p className="text-sm text-muted">The demo replay needs no API key.</p>
           </div>
+          <fieldset className="flex flex-col gap-2 border-t border-rule pt-5">
+            <legend className="float-left mb-2 text-sm font-bold">Who tests your site</legend>
+            <div className="clear-left flex flex-wrap gap-2">
+              {PERSONA_IDS.map((id) => {
+                const on = cast.includes(id)
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => flip(id)}
+                    className={`flex min-h-11 items-center gap-2.5 rounded-md border px-3 py-1.5 text-left transition-colors duration-[var(--dur-micro)] ${
+                      on ? 'border-ink bg-paper' : 'border-rule-strong bg-transparent text-muted hover:bg-paper'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${on ? 'border-ink bg-ink text-paper' : 'border-rule-strong'}`}
+                      aria-hidden="true"
+                    >
+                      {on && <Tick />}
+                    </span>
+                    <span className="flex flex-col">
+                      <span className="text-sm font-bold">{personaName(id)}</span>
+                      <span className="text-xs text-muted">{PERSONAS[id].trait}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-sm text-muted" role="status">
+              {cast.length === 0
+                ? 'Pick at least one persona to start a test.'
+                : `Start test runs ${cast.length === PERSONA_IDS.length ? 'all three personas' : cast.map((id) => PERSONAS[id].short.toLowerCase()).join(' and ')}, one after another.`}
+            </p>
+          </fieldset>
         </div>
       </section>
-      <div className="mx-auto flex max-w-page flex-col gap-20 px-4 pb-20 md:px-8">
+      <div className="mx-auto flex w-full min-w-0 max-w-page flex-col gap-20 px-4 pb-20 md:px-8">
         <Session />
         <Runs history={history} onOpenRun={onOpenRun} onReplay={onReplay} />
       </div>
@@ -142,7 +181,12 @@ function Session() {
   const findings = current?.findings ?? []
   const here = findings.filter((f) => f.step === step.step_num)
   const flagged = [...new Set(findings.map((f) => f.step))].sort((a, b) => a - b)
-  const chapters = flagged.slice(0, 4).map((n) => ({ n, list: findings.filter((f) => f.step === n) }))
+  const rank = (n: number) => ['critical', 'high', 'medium', 'low'].indexOf(worst(findings.filter((f) => f.step === n)) ?? 'low')
+  const chapters = [...flagged]
+    .sort((a, b) => rank(a) - rank(b) || a - b)
+    .slice(0, 4)
+    .sort((a, b) => a - b)
+    .map((n) => ({ n, list: findings.filter((f) => f.step === n) }))
   const pct = steps.length > 1 ? (index / (steps.length - 1)) * 100 : 0
   const at = (n: number) => {
     const i = steps.findIndex((s) => s.step_num === n)
@@ -152,7 +196,7 @@ function Session() {
   const site = demo.meta.url?.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') ?? 'saucedemo.com'
 
   return (
-    <section aria-labelledby="session-h" className="flex flex-col gap-3">
+    <section aria-labelledby="session-h" className="flex min-w-0 flex-col gap-3">
       <h2 id="session-h" className="visually-hidden">Demo recording</h2>
       <div role="tablist" aria-label="Persona" className="flex flex-wrap gap-x-6">
         {ids.map((id) => (
@@ -172,11 +216,9 @@ function Session() {
         ))}
       </div>
 
-      <div id="session-window" role="tabpanel" aria-labelledby={`tab-${persona}`} className="window grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <div id="session-window" role="tabpanel" aria-labelledby={`tab-${persona}`} className="window grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[15rem_minmax(0,1fr)]">
         <aside className="hidden flex-col gap-6 border-r border-rule bg-paper-2 p-3 lg:flex" aria-label="Run">
-          <p className="flex items-center gap-2 px-1.5 pt-1 font-bold">
-            <Mark /> Persona UX Testing
-          </p>
+          <p className="px-1.5 pt-1 font-bold">Persona UX Testing</p>
           <p className="flex items-center gap-2 rounded-md border border-rule bg-paper px-2 py-1.5 text-sm">
             <span className="avatar avatar-ink">SD</span>
             <span className="min-w-0">
@@ -209,7 +251,7 @@ function Session() {
         </aside>
 
         <div className="flex min-w-0 flex-col">
-          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-rule px-5 py-4">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-rule px-4 py-4 sm:px-5">
             <div className="flex min-w-0 flex-col gap-1">
               <p className="text-xs text-muted">
                 Sauce Demo <span aria-hidden="true">›</span> {journey}
@@ -231,7 +273,7 @@ function Session() {
             )}
           </div>
 
-          <div key={`${persona}-${step.step_num}`} className="enter grid items-start gap-5 p-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div key={`${persona}-${step.step_num}`} className="enter grid grid-cols-[minmax(0,1fr)] items-start gap-5 p-4 sm:p-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <div className="overflow-hidden rounded-md border border-rule">
               <Shot src={step.screenshot} alt={`${personaName(persona)}, step ${step.step_num}`} enlarge />
             </div>
@@ -342,7 +384,7 @@ function Runs({ history, onOpenRun, onReplay }: {
     .filter((r, i, arr) => r.run_id === DEMO || !arr.some((o, j) => j < i && o.url === r.url && o.started_at === r.started_at))
     .slice(0, 8)
   return (
-    <section aria-labelledby="runs-h" id="runs" className="flex flex-col gap-4">
+    <section aria-labelledby="runs-h" id="runs" className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 id="runs-h" className="text-2xl font-semibold tracking-[-0.02em]">Earlier runs</h2>
         {recent.length > 0 && <p className="num text-sm text-muted">{plural(recent.length, 'run')}</p>}
@@ -409,7 +451,8 @@ function OutcomeChip({ outcome }: { outcome: Outcome }) {
 function StatusChip({ status }: { status: string | null }) {
   if (status === 'complete') return <span className="chip chip-ok"><Check /> Complete</span>
   if (status === 'running') return <span className="chip chip-live">Running</span>
-  return <span className="chip">{status ?? 'Unknown'}</span>
+  if (status === 'error') return <span className="chip chip-warn"><Cross /> Errored</span>
+  return <span className="chip">{status ? status.charAt(0).toUpperCase() + status.slice(1) : 'Unknown'}</span>
 }
 
 function shortDate(s: string) {
@@ -418,11 +461,9 @@ function shortDate(s: string) {
   return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
 }
 
-export const Mark = () => (
-  <svg width="22" height="12" viewBox="0 0 22 12" fill="none" aria-hidden="true">
-    <path d="M1 6h12" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-    <path d="M5 3v6M9 3v6" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-    <circle cx="17.5" cy="6" r="3.5" fill="var(--color-accent)" />
+const Tick = () => (
+  <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+    <path d="M3 8.5l3.2 3L13 4.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 )
 

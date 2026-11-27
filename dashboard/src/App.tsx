@@ -2,9 +2,9 @@ import { useEffect, useReducer, useRef, useState } from 'react'
 import { CompareView } from './Compare'
 import { Feed, snippet } from './Feed'
 import { Findings } from './Findings'
-import { Home, Mark } from './Home'
+import { Home } from './Home'
 import { ReportView } from './Report'
-import { JOURNEYS, personaName, plural } from './types'
+import { JOURNEYS, PERSONA_IDS, personaName, plural } from './types'
 import type { AIReview, Conn, Journey, PersonaRun, Run, RunEvent, RunListItem, Step, StepRef } from './types'
 
 const emptyRun = (): Run => ({
@@ -101,6 +101,7 @@ export default function App() {
   const [history, setHistory] = useState<RunListItem[]>([])
   const [pinned, setPinned] = useState<StepRef | null>(null)
   const [journey, setJourney] = useState<Journey>('full')
+  const [cast, setCast] = useState<string[]>(PERSONA_IDS)
   const [filter, setFilter] = useState<string | null>(() => new URLSearchParams(location.search).get('findings'))
   const [highlight, setHighlight] = useState<{ ids: string[]; issue: string } | null>(null)
   const source = useRef<EventSource | null>(null)
@@ -215,7 +216,7 @@ export default function App() {
       res = await fetch('/api/runs/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mock ? { url, journey, mock: true } : { url, journey }),
+        body: JSON.stringify(mock ? { url, journey, mock: true } : { url, journey, personas: cast }),
       })
     } catch {
       setConn('idle')
@@ -289,8 +290,14 @@ export default function App() {
       </a>
       <header className="border-b border-rule bg-paper">
         <div className="mx-auto flex max-w-page flex-col gap-x-8 gap-y-3 px-4 py-3 md:px-8 lg:flex-row lg:items-end">
-          <Brand className="flex items-center gap-2 text-lg font-bold whitespace-nowrap lg:pb-2">
-            <Mark /> Persona UX Testing
+          <Brand className="text-lg font-bold whitespace-nowrap lg:pb-2">
+            {idle ? (
+              'Persona UX Testing'
+            ) : (
+              <button type="button" className="cursor-pointer hover:text-ink-2" onClick={reset} title="Back to the home page">
+                Persona UX Testing
+              </button>
+            )}
           </Brand>
           <form
             className="flex min-w-0 flex-wrap items-end gap-2 lg:flex-1"
@@ -324,7 +331,7 @@ export default function App() {
                 <option value="short">Short: login to cart</option>
               </select>
             </label>
-            <button type="submit" className="btn btn-primary flex-1 sm:flex-none" disabled={busy} aria-busy={conn === 'starting'}>
+            <button type="submit" className="btn btn-primary flex-1 sm:flex-none" disabled={busy || cast.length === 0} aria-busy={conn === 'starting'}>
               {conn === 'starting' ? 'Starting…' : 'Start test'}
             </button>
             <button type="button" className="btn btn-line flex-1 sm:flex-none" disabled={busy} onClick={() => start(true)}>
@@ -377,6 +384,8 @@ export default function App() {
               history={history}
               onOpenRun={watch}
               onReplay={() => start(true)}
+              cast={cast}
+              onCast={setCast}
               onTestOwn={() => {
                 urlField.current?.focus()
                 urlField.current?.select()
@@ -453,7 +462,8 @@ function StatusBar({ run, conn, onReset }: { run: Run; conn: Conn; onReset: () =
     done: `Finished testing ${run.url}${journey}.`,
     closed: run.runId ? `The stream for ${run.url} closed before the run finished.` : 'Not connected.',
   }[conn]
-  const showBack = conn === 'done' || conn === 'closed'
+  const showBack = conn !== 'idle'
+  const leavingLive = conn !== 'done' && conn !== 'closed' && run.runId !== '' && run.runId !== 'run_mock'
   return (
     <div id="status-bar" tabIndex={-1} className={conn === 'idle' ? 'visually-hidden' : 'border-b border-rule bg-paper-2'}>
       <div className="mx-auto flex max-w-page items-center justify-between gap-4 px-4 py-2 text-sm text-ink-2 md:px-8">
@@ -462,8 +472,13 @@ function StatusBar({ run, conn, onReset }: { run: Run; conn: Conn; onReset: () =
           {conn === 'live' && run.latest && ` Now: ${personaName(run.latest.persona)}, step ${run.latest.step_num}.`}
         </p>
         {showBack && (
-          <button type="button" className="btn-text shrink-0" onClick={onReset}>
-            New test / All runs
+          <button
+            type="button"
+            className="btn-text shrink-0"
+            onClick={onReset}
+            title={leavingLive ? 'The test keeps running on the server. Open it again from Earlier runs.' : undefined}
+          >
+            Back to home
           </button>
         )}
       </div>
