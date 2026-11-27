@@ -1,5 +1,5 @@
-"""API contract check without Gemini or a browser: mock replay, 404s, screenshot path guard, and the real-run
-plumbing with run_persona faked.
+"""API contract check without Gemini or a browser: cached mock replay, 404s, screenshot path guard, and the real-run
+plumbing (LangGraph chain, findings extraction, merge, report) with run_persona and the LLM calls faked.
 
     python -m backend.check_api
 """
@@ -17,18 +17,35 @@ agent_run.RUNS = Path(tempfile.mkdtemp())
 main.MOCK_DELAY = 0
 client = TestClient(main.app)
 release = threading.Event()
+journeys = []
+HIGH = {"first-time": "Login hints are hidden at the bottom", "low-vision": "Focus ring on the username field is invisible",
+        "power-user": "No keyboard shortcut to log in"}
 
 
-def fake_persona(run_id, persona, url, run_dir, emit):
+def fake_persona(run_id, persona, url, journey, run_dir, emit):
     release.wait(10)
+    journeys.append(journey)
     (run_dir / "screenshots" / f"{persona}_step1.jpg").write_bytes(b"jpeg")
     shot = f"/api/screenshots/{run_id}/{persona}_step1.jpg"
-    emit({"event": "step", "persona": persona, "step_num": 1, "action": "click 'Login'", "thought": "Where do I sign in?", "screenshot": shot})
-    emit({"event": "step", "persona": persona, "step_num": 2, "action": "click 'Add to cart'", "thought": "Did it work?", "screenshot": None})
-    steps = [{"step_num": 1, "screenshot": shot}, {"step_num": 2, "screenshot": None}]
-    findings = [{"step": 2, "issue": "no feedback", "severity": "low", "category": "usability"},
-                {"step": 1, "issue": "hidden login hints", "severity": "high", "category": "content"}]
-    return {"status": "completed", "completed": True, "summary": "", "error": None, "duration_s": 1, "steps": steps, "findings": findings}
+    steps = [{"step_num": 1, "action": "click 'Login'", "thought": f"{persona}: where do I sign in?", "screenshot": shot},
+             {"step_num": 2, "action": "click 'Add to cart'", "thought": f"{persona}: did it work?", "screenshot": None}]
+    for s in steps:
+        emit({"event": "step", "persona": persona, **s})
+    findings = [{"step": 2, "issue": "No feedback after adding to cart", "severity": "low", "category": "usability"},
+                {"step": 1, "issue": HIGH[persona], "severity": "high", "category": "content"},
+                {"step": 1, "issue": "js() click on #login-button failed", "severity": "high", "category": "usability"}]
+    done = persona != "low-vision"
+    return {"status": "completed", "outcome": "completed" if done else "abandoned", "completed": done, "summary": "",
+            "error": None, "steps": steps, "findings": findings}
+
+
+def fake_ask(prompt, schema):
+    if schema is agent_run.Extracted:
+        return schema(findings=[{"step": 2, "issue": "Extracted: tiny badge", "severity": "medium", "category": "usability"}],
+                      tooling=[2])
+    return schema(narrative="Two finished, one gave up.", quotes=[{"persona": "power-user", "step": 2}],
+                  consensus=[{"issue": "No add-to-cart feedback", "severity": "low", "finding_ids": ["f-003", "f-007", "f-404"]},
+                             {"issue": "single persona", "severity": "high", "finding_ids": ["f-001"]}])
 
 
 def events(run_id):
@@ -37,34 +54,63 @@ def events(run_id):
         return [json.loads(line[5:]) for line in r.iter_lines() if line.startswith("data:")]
 
 
-# mock
+# mock: the cached demo run replayed, all three personas and a report, screenshots served from the cache
 assert client.post("/api/runs/start", json={"url": "https://www.saucedemo.com", "mock": True}).json() == {"run_id": "run_mock"}
-assert events("run_mock") == main.MOCK_EVENTS
+mock = events("run_mock")
+cached = [json.loads(line) for line in (main.MOCK_DIR / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+assert mock == cached and [e["event"] for e in mock][-2:] == ["report", "run_complete"]
+assert all(e["run_id"] == "run_mock" for e in mock)
+assert {e["persona"] for e in mock if e["event"] == "persona_complete"} == {"first-time", "low-vision", "power-user"}
+shots = [e["screenshot"] for e in mock if e["event"] == "step" and e["screenshot"]]
+assert shots and all(client.get(s).status_code == 200 for s in shots)
+mock_detail = client.get("/api/runs/run_mock").json()
+assert mock_detail["meta"]["run_id"] == "run_mock" and mock_detail["report"] == mock[-2]["report"]
 
-# 404s and path guard
+# 404s, 422s and path guard
 assert client.get("/api/runs/stream?run_id=nope").status_code == 404
 assert client.get("/api/runs/nope").status_code == 404
 for bad in ("..", "..%5C..%5C.env", "..%2F..%2F.env", "%2e%2e"):
     assert client.get(f"/api/screenshots/x/{bad}").status_code == 404, bad
     assert client.get(f"/api/screenshots/{bad}/meta.json").status_code == 404, bad
+assert client.post("/api/runs/start", json={"url": "x", "personas": ["robot"]}).status_code == 422
+assert client.post("/api/runs/start", json={"url": "x", "journey": "long"}).status_code == 422
 
-# real-run plumbing
-agent_run.run_persona = fake_persona
-run_id = client.post("/api/runs/start", json={"url": "https://www.saucedemo.com"}).json()["run_id"]
+# real-run plumbing: default personas, LangGraph chain, extraction, merge, report
+agent_run.run_persona, agent_run.ask = fake_persona, fake_ask
+run_id = client.post("/api/runs/start", json={"url": "https://www.saucedemo.com", "journey": "short"}).json()["run_id"]
 assert client.post("/api/runs/start", json={"url": "https://www.saucedemo.com"}).status_code == 409
 release.set()
 got = events(run_id)
-assert [e["event"] for e in got] == ["run_started", "persona_started", "step", "step", "finding", "finding", "persona_complete", "run_complete"], got
+persona = ["persona_started", "step", "step", "finding", "finding", "finding", "persona_complete"]
+abandoned = [*persona[:-1], "finding", "persona_complete"]
+assert [e["event"] for e in got] == ["run_started", *persona, *abandoned, *persona, "report", "run_complete"], [e["event"] for e in got]
+assert got[0]["personas"] == ["first-time", "low-vision", "power-user"] and journeys == ["short"] * 3
 assert all(e["run_id"] == run_id for e in got)
-f1, f2 = got[4]["finding"], got[5]["finding"]
-assert (f1["id"], f1["severity"], f1["screenshot"]) == ("f-001", "high", f"/api/screenshots/{run_id}/first-time_step1.jpg"), f1
-assert (f2["severity"], f2["screenshot"]) == ("low", f1["screenshot"]), f2  # step 2 has none: nearest earlier one
-assert got[-1]["summary"] == {"personas": 1, "findings": 2, "completed": ["first-time"]}
-assert client.get(f1["screenshot"]).content == b"jpeg"
+found = [e["finding"] for e in got if e["event"] == "finding"]
+assert [f["id"] for f in found] == [f"f-{i:03d}" for i in range(1, 11)]
+assert not any(f["issue"].startswith("js()") for f in found)  # flagged as tooling by extraction
+assert [f["severity"] for f in found[:3]] == ["high", "medium", "low"]  # severity-sorted per persona, extracted one included
+assert found[3]["issue"].startswith("Low-Vision User did not complete the journey") and found[3]["severity"] == "critical"
+assert found[2]["screenshot"] == f"/api/screenshots/{run_id}/first-time_step1.jpg"  # step 2 has none: nearest earlier one
+assert client.get(found[2]["screenshot"]).content == b"jpeg"
 
-assert client.get("/api/runs").json()[0]["run_id"] == run_id
+report = got[-2]["report"]
+lows = [f for f in report["findings"] if f["issue"] == "No feedback after adding to cart"]
+assert len(lows) == 1 and lows[0]["personas"] == ["first-time", "low-vision", "power-user"], lows  # merged across personas
+assert len(report["findings"]) == 10 - 2 - 2  # 3 identical lows -> 1, 3 identical extracted -> 1
+assert report["consensus"] == [{"issue": "No add-to-cart feedback", "severity": "low",
+                                "personas": ["first-time", "low-vision"], "finding_ids": ["f-003", "f-007"]}]
+assert report["personas"]["low-vision"] == {"completed": False, "steps_taken": 2, "outcome": "abandoned",
+                                            "quote": "low-vision: where do I sign in?"}
+assert report["personas"]["power-user"]["quote"] == "power-user: did it work?"
+assert got[-1]["summary"] == {"personas": 3, "findings": 10, "completed": ["first-time", "power-user"]}
+
+listed = [r["run_id"] for r in client.get("/api/runs").json()]
+assert listed[0] == run_id and "run_mock" in listed, listed
 detail = client.get(f"/api/runs/{run_id}").json()
-assert detail["meta"]["status"] == "complete" and [f["id"] for f in detail["findings"]] == ["f-001", "f-002"]
+assert detail["meta"]["status"] == "complete", detail["meta"]
+assert detail["report"] == report
+assert len(detail["findings"]) == 10, detail["findings"]
 assert len(detail["personas"]["first-time"]["steps"]) == 2
 
 main.live.clear()  # as after a server restart: replayed from runs/<run_id>/events.jsonl

@@ -1,46 +1,115 @@
-"""Run personas against a URL with browser-use + Gemini. Emits the DESIGN_PLAN.md SSE events and persists runs/<run_id>/.
+"""Run personas against a URL with browser-use + Gemini as a LangGraph chain (one node per persona, then a report
+node). Emits the DESIGN_PLAN.md SSE events and persists runs/<run_id>/.
 
-    python -m agent.run [url]
+    python -m agent.run [url] [persona ...] [--short]
 """
 import asyncio
 import itertools
 import json
 import logging
+import operator
 import os
 import re
 import shutil
 import sys
 import threading
+import time
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal, TypedDict
 
-from browser_use import Agent, Browser, ChatGoogle, Tools
+from browser_use import Agent, Browser
 from dotenv import load_dotenv
+from google import genai
+from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
+from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.providers.google import GoogleProvider
 
-from agent.personas import PERSONAS, TASK, system_message
+from agent.personas import PERSONAS, TASKS, system_message
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
 load_dotenv(ROOT / ".env")
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")  # gemini-2.5-flash 404s for new API keys
-MAX_STEPS, TIMEOUT_S = 30, 300  # stuck detection: model requests, seconds
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+ANALYSIS_MODEL = os.getenv("GEMINI_ANALYSIS_MODEL", "gemini-3.1-flash-lite")  # its own free-tier quota bucket
+MIN_GAP_S = 60 / 14  # free tier: 15 requests/min per model
+MAX_STEPS, TIMEOUT_S = 30, 300  # stuck detection per persona: model requests, seconds
 SEVERITY = ["critical", "high", "medium", "low"]
 STEP_LINE = re.compile(r"step \d+: (.*)", re.S)
+log = logging.getLogger(__name__)
+
+Severity = Literal["critical", "high", "medium", "low"]
 
 
 class Finding(BaseModel):
-    step: int = Field(description="step number think_aloud gave you when the issue happened")
-    issue: str = Field(description="what went wrong, from your point of view as this persona")
-    severity: Literal["critical", "high", "medium", "low"]
+    step: int = Field(description="step number think() printed when the issue happened")
+    issue: str = Field(description="what went wrong, from the persona's point of view")
+    severity: Severity
     category: Literal["accessibility", "usability", "content", "navigation", "performance"]
 
 
 class PersonaResult(BaseModel):
-    completed: bool = Field(description="true only if you saw the order confirmation page")
+    completed: bool = Field(description="true only if you reached the end of the journey described in the task")
     findings: list[Finding]
     summary: str = Field(description="two or three sentences, in character, on how the journey went")
+
+
+class Extracted(BaseModel):
+    findings: list[Finding]
+    tooling: list[int] = Field(default_factory=list, description=(
+        "0-based indexes of already-reported issues that describe the participant's own automation (selectors, "
+        "js(), typing helpers, input events, CDP) rather than the site"))
+
+
+class Consensus(BaseModel):
+    issue: str
+    severity: Severity
+    finding_ids: list[str]
+
+
+class Quote(BaseModel):
+    persona: str
+    step: int = Field(description="step whose thought is the most telling one for this persona")
+
+
+class Synthesis(BaseModel):
+    narrative: str = Field(description="3-6 sentences comparing how the personas experienced the site")
+    consensus: list[Consensus] = Field(description="the same underlying issue hit by two or more personas")
+    quotes: list[Quote]
+
+
+_next_request: dict[str, float] = {}  # model -> earliest time its next request may go
+
+
+def gemini_client(model: str) -> genai.Client:
+    """Requests paced to the free tier's per-model rate; 429/5xx retried with backoff up to a minute."""
+
+    def reserve() -> float:
+        now = time.monotonic()
+        at = max(now, _next_request.get(model, 0))
+        _next_request[model] = at + MIN_GAP_S
+        return at - now
+
+    def pace(request):
+        time.sleep(reserve())
+
+    async def apace(request):
+        await asyncio.sleep(reserve())
+
+    return genai.Client(http_options={
+        "retry_options": {"attempts": 7, "initial_delay": 5, "max_delay": 60},
+        "client_args": {"event_hooks": {"request": [pace]}},
+        "async_client_args": {"event_hooks": {"request": [apace]}},
+    })
+
+
+def ask(prompt: str, schema):
+    """One structured Gemini call on the analysis model."""
+    client = gemini_client(ANALYSIS_MODEL)  # held in a variable: a temporary Client() is closed by GC mid-request
+    config = {"response_mime_type": "application/json", "response_schema": schema}
+    return client.models.generate_content(model=ANALYSIS_MODEL, contents=prompt, config=config).parsed
 
 
 class StepHandler(logging.Handler):
@@ -57,12 +126,20 @@ class StepHandler(logging.Handler):
             self.on_step(code, error)
 
 
-def run_persona(run_id: str, persona: str, url: str, run_dir: Path, emit) -> dict:
+def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path, emit) -> dict:
     workspace = run_dir / "workspace" / persona
-    shots = workspace / ".browser-use" / "screenshots"
-    steps, thoughts, seen = [], [], set()
+    state = workspace / ".browser-use"
+    shots, thoughts_log = state / "screenshots", state / "thoughts.jsonl"
+    (state / "agent-workspace").mkdir(parents=True, exist_ok=True)
+    # think() carries the thought inside its cell, so one step costs one model request
+    shutil.copy(Path(__file__).with_name("repl_helpers.py"), state / "agent-workspace" / "agent_helpers.py")
+    steps, seen, read = [], set(), [0]
 
     def on_step(code, error=""):
+        lines = thoughts_log.read_text(encoding="utf-8").splitlines() if thoughts_log.exists() else []
+        said, read[0] = [json.loads(line) for line in lines[read[0]:]], len(lines)
+        if not said:
+            return  # a cell without think() is the agent poking at its own code, not a user step
         n = len(steps) + 1
         urls = []
         for src in sorted(shots.glob("*.jpg")):
@@ -71,7 +148,6 @@ def run_persona(run_id: str, persona: str, url: str, run_dir: Path, emit) -> dic
                 name = f"{persona}_step{n}.jpg" if not urls else f"{persona}_step{n}_{len(urls) + 1}.jpg"
                 shutil.copy(src, run_dir / "screenshots" / name)
                 urls.append(f"/api/screenshots/{run_id}/{name}")
-        said, thoughts[:] = thoughts[:], []
         step = {
             "step_num": n,
             "action": said[-1]["action"] if said else code,
@@ -84,55 +160,193 @@ def run_persona(run_id: str, persona: str, url: str, run_dir: Path, emit) -> dic
         steps.append(step)
         emit({"event": "step", "persona": persona, **{k: step[k] for k in ("step_num", "action", "thought", "screenshot")}})
 
-    tools = Tools()
-
-    @tools.action(
-        "Say your in-character thought and the action you are about to take. "
-        "Call it before every python cell, in the same response."
-    )
-    async def think_aloud(thought: str, action: str) -> str:
-        thoughts.append({"thought": thought, "action": action})
-        return f"noted as step {len(steps) + 1}"
-
     agent = Agent(
-        TASK.format(url=url),
-        ChatGoogle(MODEL),  # never None: that falls back to Browser Use Cloud
-        browser=Browser("chromium"),
-        tools=tools,
+        TASKS[journey].format(url=url),
+        # never None (falls back to Browser Use Cloud); max_retries here replaces browser-use's 2 for Google
+        GoogleModel(MODEL, provider=GoogleProvider(client=gemini_client(MODEL)), settings={"max_retries": 6}),
+        # headed on a scaled Windows display (devicePixelRatio 1.25), real mouse clicks miss and keys get lost
+        browser=Browser("chromium", headless=True),
         workspace=workspace,
         extend_system_message=system_message(persona),
         output_model_schema=PersonaResult,
+        reasoning="low",  # 'medium' (the default) spent ~3 of 5 minutes on the final answer
         judge=False,
     )
-    handler, log = StepHandler(on_step), logging.getLogger("browser_use")
-    log.addHandler(handler)
+    handler, bu_log = StepHandler(on_step), logging.getLogger("browser_use")
+    bu_log.addHandler(handler)
     try:
         history = asyncio.run(agent.run(max_steps=MAX_STEPS, timeout=TIMEOUT_S))
     finally:
-        log.removeHandler(handler)
-    if thoughts:  # thought aloud right before finishing, with no cell after it
-        on_step("finish")
+        bu_log.removeHandler(handler)
 
     out = history.structured_output
-    findings = [f.model_dump() for f in out.findings] if out else []
     completed = bool(out and out.completed)
-    if not completed and steps:  # abandoned / timed out is itself a finding
-        reason = out.summary if out else f"ran out of {'time' if history.status == 'timeout' else 'steps'}"
-        findings.append({
-            "step": len(steps),
-            "issue": f"{PERSONAS[persona]['name']} did not complete the journey: {reason}",
-            "severity": "critical",
-            "category": "usability",
-        })
+    if history.status == "error":
+        outcome = "error"
+    elif completed:
+        outcome = "completed"
+    elif history.status != "completed" or history.steps >= MAX_STEPS or history.duration_s >= 0.9 * TIMEOUT_S:
+        outcome = "timeout"  # budget hit: browser-use still returns 'completed' after its forced delivery turn
+    else:
+        outcome = "abandoned"
+    findings = [f.model_dump() for f in out.findings] if out else []
     return {
-        "status": history.status,  # completed | timeout | max_steps | error
+        "status": history.status,  # browser-use: completed | timeout | max_steps | error
+        "outcome": outcome,
         "completed": completed,
         "summary": out.summary if out else history.text,
         "error": history.error,
         "duration_s": round(history.duration_s, 1),
+        "model_requests": history.steps,
         "steps": steps,
         "findings": findings,
     }
+
+
+def extract_findings(persona: str, result: dict) -> list[dict]:
+    """LLM pass over the step log: the persona's own findings minus automation artifacts, plus issues it lived
+    through but did not report itself."""
+    if not result["steps"]:
+        return result["findings"]
+    p = PERSONAS[persona]
+    trail = "\n".join(f"step {s['step_num']}: action={s['action']!r} thought={s['thought']!r}" for s in result["steps"])
+    prompt = (
+        f"You are a senior UX researcher reviewing a usability session.\nParticipant: {p['name']} ({p['traits']}).\n"
+        f"Outcome: {result['outcome']}. Participant's summary: {result['summary']}\n\nSession log:\n{trail}\n\n"
+        "Issues the participant already reported:\n"
+        + "\n".join(f"[{i}] {json.dumps(f)}" for i, f in enumerate(result["findings"])) + "\n\n"
+        "The participant is an AI driving the browser with code, so some reported issues are about its own automation "
+        "rather than the site, e.g. values not registering when set via property assignment / type_text / input "
+        "events, selectors or elements not found, coordinates, a scripted click needing a retry, script syntax "
+        "errors, accessibility-tree or screenshot problems, or anything about the participant's own instructions, "
+        "helpers or tools. List the indexes of such issues in `tooling`. In "
+        "`findings`, list ADDITIONAL issues about the site itself (labels, copy, feedback, contrast, focus, layout, "
+        "number of steps) that the participant clearly noticed in its thoughts and that the reported list does not "
+        "already cover, even reworded. Never add automation issues or generic advice. Write each from the "
+        "participant's point of view and cite its step. Use an empty list where nothing applies."
+    )
+    x = ask(prompt, Extracted)
+    return [f for i, f in enumerate(result["findings"]) if i not in x.tooling] + [f.model_dump() for f in x.findings]
+
+
+def similar(a: str, b: str) -> bool:
+    return SequenceMatcher(None, a.lower(), b.lower()).ratio() >= 0.8
+
+
+def merge(findings: list[dict]) -> list[dict]:
+    """Severity-sorted findings with near-identical issues folded into the most severe one."""
+    merged = []
+    for f in sorted(findings, key=lambda f: SEVERITY.index(f["severity"])):
+        twin = next((m for m in merged if m["category"] == f["category"] and similar(m["issue"], f["issue"])), None)
+        if twin is None:
+            merged.append(dict(f))
+        elif f["persona"] != twin["persona"]:
+            twin["personas"] = sorted({*twin.get("personas", [twin["persona"]]), f["persona"]})
+    return merged
+
+
+def build_report(results: dict[str, dict]) -> dict:
+    findings = [f for r in results.values() for f in r["findings"]]
+    owner = {f["id"]: f["persona"] for f in findings}
+    personas = {
+        pid: {"completed": r["completed"], "steps_taken": len(r["steps"]), "outcome": r["outcome"],
+              "quote": next((s["thought"] for s in r["steps"] if s["thought"]), "")}
+        for pid, r in results.items()
+    }
+    report = {"narrative": "", "consensus": [], "personas": personas, "findings": merge(findings)}
+    try:
+        sessions = "\n\n".join(
+            f"## {pid} ({PERSONAS[pid]['name']}): outcome={r['outcome']}, steps={len(r['steps'])}\n"
+            f"summary: {r['summary']}\n"
+            + "\n".join(f"step {s['step_num']} thought: {s['thought']}" for s in r["steps"] if s["thought"])
+            + "\nfindings:\n" + "\n".join(f"{f['id']} [{f['severity']}] step {f['step']}: {f['issue']}" for f in r["findings"])
+            for pid, r in results.items()
+        )
+        s = ask(
+            "You are a UX research lead. Several AI personas each tried the same shopping journey; their sessions are "
+            "below.\n\n" + sessions + "\n\nWrite a cross-persona narrative (3-6 sentences: who succeeded, who struggled "
+            "and why, what that means for the product). Talk only about the site, never about the personas' automation "
+            "code. List consensus issues: the same underlying problem hit by two or more personas, citing their "
+            "finding ids. For each persona pick the step whose thought is the most telling, in-character quote about "
+            "the site.",
+            Synthesis,
+        )
+        report["narrative"] = s.narrative
+        for c in s.consensus:
+            ids = [i for i in dict.fromkeys(c.finding_ids) if i in owner]
+            who = sorted({owner[i] for i in ids})
+            if len(who) > 1:
+                report["consensus"].append({"issue": c.issue, "severity": c.severity, "personas": who, "finding_ids": ids})
+        for q in s.quotes:
+            thought = next((st["thought"] for st in results.get(q.persona, {"steps": []})["steps"] if st["step_num"] == q.step), "")
+            if thought:
+                personas[q.persona]["quote"] = thought
+    except Exception as e:  # the merged findings still make a report
+        log.warning("report synthesis failed: %s", e)
+        done = sum(p["completed"] for p in personas.values())
+        report["narrative"] = f"{done} of {len(personas)} personas completed the journey; {len(findings)} findings."
+    report["consensus"].sort(key=lambda c: SEVERITY.index(c["severity"]))
+    return report
+
+
+class RunState(TypedDict):
+    results: Annotated[dict[str, dict], operator.or_]
+    report: dict
+
+
+def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_dir: Path, emit):
+    """persona_1 -> persona_2 -> ... -> report."""
+
+    def persona_node(persona: str):
+        def node(state: RunState) -> dict:
+            emit({"event": "persona_started", "persona": persona})
+            try:
+                result = run_persona(run_id, persona, url, journey, run_dir, emit)
+            except Exception as e:
+                result = {"status": "error", "outcome": "error", "completed": False, "summary": "",
+                          "error": f"{type(e).__name__}: {e}", "steps": [], "findings": []}
+            if result["outcome"] == "error":
+                emit({"event": "error", "message": f"{persona}: {result['error']}"})
+            try:
+                result["findings"] = extract_findings(persona, result)
+            except Exception as e:
+                log.warning("findings extraction failed for %s: %s", persona, e)
+            if result["outcome"] in ("abandoned", "timeout") and result["steps"]:  # not finishing is itself a finding
+                reason = result["summary"] if result["outcome"] == "abandoned" else "ran out of time or steps"
+                result["findings"].append({"step": len(result["steps"]), "severity": "critical", "category": "usability",
+                                           "issue": f"{PERSONAS[persona]['name']} did not complete the journey: {reason}"})
+
+            shots = {s["step_num"]: s["screenshot"] for s in result["steps"] if s["screenshot"]}
+            first_id = sum(len(r["findings"]) for r in state["results"].values()) + 1
+            mine = []
+            for f in sorted(result["findings"], key=lambda f: SEVERITY.index(f["severity"])):
+                shot = max((n for n in shots if n <= f["step"]), default=None)  # nearest screenshot at or before
+                mine.append({"id": f"f-{first_id + len(mine):03d}", "step": f["step"], "screenshot": shots.get(shot),
+                             "issue": f["issue"], "severity": f["severity"], "persona": persona,
+                             "category": f["category"]})
+                emit({"event": "finding", "finding": mine[-1]})
+            result["findings"] = mine
+            write_json(run_dir / f"persona_{persona}.json", {"persona": persona, "url": url, **result})
+            emit({"event": "persona_complete", "persona": persona, "completed": result["completed"],
+                  "steps_taken": len(result["steps"])})
+            return {"results": {persona: result}}
+
+        return node
+
+    def report_node(state: RunState) -> dict:
+        report = build_report(state["results"])
+        write_json(run_dir / "report.json", report)
+        emit({"event": "report", "report": report})
+        return {"report": report}
+
+    graph = StateGraph(RunState)
+    chain = [*personas, "report"]
+    for persona in personas:
+        graph.add_node(persona, persona_node(persona))
+    graph.add_node("report", report_node)
+    for a, b in zip([START, *chain], [*chain, END]):
+        graph.add_edge(a, b)
+    return graph.compile()
 
 
 def write_json(path: Path, data) -> None:
@@ -155,10 +369,11 @@ def new_run_id() -> str:
             pass
 
 
-def run(run_id: str, url: str, personas: list[str], on_event=lambda e: None) -> None:
+def run(run_id: str, url: str, personas: list[str], on_event=lambda e: None, journey: str = "full") -> None:
     run_dir = RUNS / run_id
     (run_dir / "screenshots").mkdir(parents=True, exist_ok=True)
-    meta = {"run_id": run_id, "url": url, "personas": personas, "started_at": now(), "finished_at": None, "status": "running"}
+    meta = {"run_id": run_id, "url": url, "personas": personas, "journey": journey, "started_at": now(),
+            "finished_at": None, "status": "running"}
     write_json(run_dir / "meta.json", meta)
 
     with (run_dir / "events.jsonl").open("a", encoding="utf-8") as events:
@@ -170,40 +385,22 @@ def run(run_id: str, url: str, personas: list[str], on_event=lambda e: None) -> 
             on_event(event)
 
         emit({"event": "run_started", "url": url, "personas": personas})
-        findings, completed, failed = [], [], False
-        for persona in personas:
-            emit({"event": "persona_started", "persona": persona})
-            try:
-                result = run_persona(run_id, persona, url, run_dir, emit)
-            except Exception as e:
-                result = {"status": "error", "completed": False, "summary": "", "error": f"{type(e).__name__}: {e}",
-                          "steps": [], "findings": []}
-            if result["status"] == "error":
-                failed = True
-                emit({"event": "error", "message": f"{persona}: {result['error']}"})
-
-            shots = {s["step_num"]: s["screenshot"] for s in result["steps"] if s["screenshot"]}
-            mine = []
-            for f in sorted(result["findings"], key=lambda f: SEVERITY.index(f["severity"])):
-                shot = max((n for n in shots if n <= f["step"]), default=None)  # nearest screenshot at or before
-                mine.append({"id": f"f-{len(findings) + len(mine) + 1:03d}", "step": f["step"],
-                             "screenshot": shots.get(shot), "issue": f["issue"], "severity": f["severity"],
-                             "persona": persona, "category": f["category"]})
-                emit({"event": "finding", "finding": mine[-1]})
-            findings += mine
-            write_json(run_dir / f"persona_{persona}.json", {"persona": persona, "url": url, **result, "findings": mine})
-            if result["completed"]:
-                completed.append(persona)
-            emit({"event": "persona_complete", "persona": persona, "completed": result["completed"],
-                  "steps_taken": len(result["steps"])})
-
-        findings.sort(key=lambda f: SEVERITY.index(f["severity"]))
-        write_json(run_dir / "report.json", {"run_id": run_id, "findings": findings})
+        results = {}
+        try:
+            results = build_graph(run_id, url, journey, personas, run_dir, emit).invoke({"results": {}})["results"]
+        except Exception as e:
+            emit({"event": "error", "message": f"{type(e).__name__}: {e}"})
+        failed = len(results) < len(personas) or any(r["outcome"] == "error" for r in results.values())
         meta.update(finished_at=now(), status="error" if failed else "complete")
         write_json(run_dir / "meta.json", meta)
-        emit({"event": "run_complete", "summary": {"personas": len(personas), "findings": len(findings), "completed": completed}})
+        emit({"event": "run_complete", "summary": {
+            "personas": len(personas),
+            "findings": sum(len(r["findings"]) for r in results.values()),
+            "completed": [p for p, r in results.items() if r["completed"]],
+        }})
 
 
 if __name__ == "__main__":
-    run(new_run_id(), sys.argv[1] if len(sys.argv) > 1 else "https://www.saucedemo.com", ["first-time"],
-        lambda e: print(json.dumps(e), flush=True))
+    args = [a for a in sys.argv[1:] if a != "--short"]
+    run(new_run_id(), args[0] if args else "https://www.saucedemo.com", args[1:] or list(PERSONAS),
+        lambda e: print(json.dumps(e), flush=True), "short" if "--short" in sys.argv else "full")
