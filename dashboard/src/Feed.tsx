@@ -189,6 +189,7 @@ function Filmstrip({ steps, shown, ended, onPin }: {
               type="button"
               aria-current={on ? 'step' : undefined}
               aria-label={`Step ${s.step_num}: ${s.action}`}
+              title={s.thought.trim() || undefined}
               onClick={() => onPin({ persona: s.persona, step_num: s.step_num })}
               className={`tile flex w-full flex-col border-2 bg-paper text-left ${on ? 'border-accent' : 'border-ink'}`}
             >
@@ -247,6 +248,7 @@ function Placeholder({ run, conn, history, onOpenRun, onReplay }: Props) {
   const recent = [...history]
     .filter((r) => r.run_id && r.url)
     .sort((a, b) => (b.started_at ?? '').localeCompare(a.started_at ?? ''))
+    .filter((r, i, arr) => r.run_id === 'run_mock' || !arr.some((o, j) => j < i && o.url === r.url && o.started_at === r.started_at))
     .slice(0, 5)
   return (
     <div className="flex flex-col gap-5 bg-paper-2 p-6">
@@ -268,9 +270,12 @@ function Placeholder({ run, conn, history, onOpenRun, onReplay }: Props) {
             {recent.map((r) => (
               <li key={r.run_id} className="flex flex-wrap items-center justify-between gap-x-4 py-1">
                 <span className="min-w-0">
+                  {r.run_id === 'run_mock' && (
+                    <span className="mr-1.5 inline-block rounded-sm bg-ink px-1.5 text-xs font-bold text-paper">Demo</span>
+                  )}
                   <span className="break-all">{r.url}</span>{' '}
                   <span className="text-sm text-muted">
-                    {[r.started_at && formatDate(r.started_at), r.status].filter(Boolean).join(', ')}
+                    {[r.started_at && formatDate(r.started_at), r.status].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 <button type="button" className="btn-text" onClick={() => onOpenRun(r.run_id)}>
@@ -320,7 +325,7 @@ function PersonaState({ pr, started, conn }: { pr?: PersonaRun; started: boolean
   if (pr.status === 'waiting') return <span className="text-sm text-muted">{streaming(conn) ? 'Waiting' : 'Did not run'}</span>
   if (pr.status === 'running') {
     return streaming(conn) ? (
-      <span className="num text-sm font-bold text-accent">Testing now, step {last}</span>
+      <span className="num text-sm font-bold text-accent">{last > 0 ? `Testing now, step ${last}` : 'Starting…'}</span>
     ) : (
       <span className="num text-sm text-muted">Stopped at step {last}</span>
     )

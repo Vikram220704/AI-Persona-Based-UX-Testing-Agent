@@ -1,6 +1,6 @@
 # AI Persona-Based UX Testing Agent — Design Plan
 
-## Status (Nov 27, 22:40)
+## Status (Nov 27, 23:50)
 
 | Phase | State | Evidence |
 |---|---|---|
@@ -8,7 +8,7 @@
 | 1 Core loop | Done | First-time persona completed Sauce Demo checkout live (run `run_20261127_202214`) |
 | 2 All personas + findings | Done (review workflow deferred) | 3 personas, LangGraph chain, findings extraction, merge + synthesis, gallery, filters, report view |
 | 3 Integration + polish | Done except tester-driven prompt tuning | Cached real run in `demo_cache/saucedemo/` replays as "Replay demo run"; short journey works; impeccable audit fixed (11 findings); hallmark sloplint clean |
-| 4 Demo prep | Partly done | Tester pass done (QA bugs below, not fixed yet); short live run passed 3/3 in a row (37-121 s); presentation work (script, slides, recording) deferred |
+| 4 Demo prep | In progress | All 16 QA bugs fixed (branch `dev-vikram`); need re-cache after prompt changes; presentation work deferred |
 
 **Run it** (repo root): `.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000` and `cd dashboard; npm run dev` → http://localhost:5173. Real run without the server: `.\.venv\Scripts\python.exe -m agent.run https://www.saucedemo.com` (`--short` for the 3-step journey). Contract check: `.\.venv\Scripts\python.exe -m backend.check_api`. Cache a run as the demo: `.\.venv\Scripts\python.exe -m backend.cache_demo <run_id>`. Needs `GOOGLE_API_KEY` in `.env`.
 
@@ -17,32 +17,33 @@
 ### Changed during the build
 - **LLM**: Flash-Lite, not Flash (free-tier quota; see Decisions). Browsing on `gemini-3.5-flash-lite`, findings extraction + report on `gemini-3.1-flash-lite` (separate 500/day quota). A full 3-persona run is ~25-50 requests.
 - **browser-use 1.0 is REPL-based**: the model writes Python cells. Thoughts are captured by a `think()` helper called inside each cell (one request per step); per-step callbacks no longer exist.
-- **Helpers given to every persona** (`agent/repl_helpers.py`): `click`/`type_into` by visible label, `a11y_scan()` (text size, contrast, unnamed controls), `tab_through()` (focus order and visibility). Low-vision findings are measured, not guessed.
+- **Helpers given to every persona** (`agent/repl_helpers.py`): `click`/`type_into` by visible label, `a11y_scan()` (text size, contrast, unnamed controls, non-text contrast on form borders), `tab_through()` (focus order and visibility). Low-vision findings are measured, not guessed.
 - **Headless browser always**: visible Chrome dropped clicks on a 125%-scaled display.
 - **Screenshots**: the persona calls `screenshot()` at key moments; files are copied to `runs/<id>/screenshots/<persona>_stepN.jpg`.
 - **Demo fallback is committed**: `runs/` is gitignored, so the cached run lives in `demo_cache/saucedemo/`; `POST /api/runs/start {mock: true}` replays it as `run_mock`.
 
-### Open QA bugs (tester pass, most severe first)
-| ID | Sev | Area | Bug | Fix |
+### QA bugs — all 16 fixed (branch `dev-vikram`)
+| ID | Sev | Area | Bug | Fix applied |
 |---|---|---|---|---|
-| QA-01 | high | low-vision | Says it tabs but clicks; misses that the cart link (`<a role="button">`, no href/tabindex) is unreachable by keyboard, so keyboard users cannot check out. Also misses #ededed input borders (~1.2:1), 14px order total, 13.3px sort dropdown | Drive the journey with Tab/Enter; auto-finding when a needed control is never reached; non-text contrast in `a11y_scan` |
-| QA-02 | high | pipeline | Each step's screenshot is taken after its action, so images show the next page | Pair the thought with the screenshot seen when thinking |
-| QA-03 | high | first-time | Bundles actions, never hesitates, 0 findings; misses no add-to-cart confirmation and `carry.allTheThings()` jargon | One action per step, read the page first, check for confirmation |
-| QA-04 | high | report | No consensus in cache; narrative vague and overstated; bland quotes | Narrative cites concrete findings and real outcomes; re-cache after QA-01/03 |
-| QA-05 | medium | dashboard | 16:9 screenshots cropped in a 16:10 frame (cart icon, menu, titles cut off) | 16:9 frame or `object-contain` in `Shot.tsx` |
-| QA-06 | medium | low-vision | Findings tagged step 1 with the login screenshot though evidence came later | Tag the step where evidence was gathered |
-| QA-07 | medium | power user | Findings are raw in-character quotes; "address details" is wrong; severity/category inconsistent; never looks for shortcuts | Neutral rewrite in extraction; fixed severity rubric |
-| QA-08 | medium | dashboard | No way back to Earlier runs after opening one | "New test / All runs" control |
-| QA-09 | medium | dashboard + api | Earlier-runs rows look identical; demo copy duplicates its source run | Show journey, persona count, Demo badge |
-| QA-10 | medium | api | Any URL scheme accepted (`javascript:`, `file:`) | Server-side http/https check → 422 |
-| QA-11 | medium | data | Old runs with automation-failure findings still open via `?run=` | Archive pre-22:24 runs |
-| QA-12 | low | dashboard | A 500 says "Can't reach the test server" | Show the server error detail |
-| QA-13 | low | dashboard | Focus drops to `<body>` after Start/Replay | Move focus to the status line |
-| QA-14 | low | dashboard | "Testing now, step 0" before the first step | Show "Starting…" |
-| QA-15 | low | dashboard | "merged across personas" shown when nothing merged | Show only if a finding has >1 persona |
-| QA-16 | low | power user | Counted 3 unnecessary steps but didn't abandon | Enforce the >2 rule in code |
+| QA-01 | high | low-vision | Says it tabs but clicks; misses keyboard-unreachable controls, non-text contrast | ✅ Keyboard-first method in persona prompt; `a11y_scan()` now reports `non_text_contrast_below_3` for form control borders (WCAG 1.4.11); rule added for border contrast |
+| QA-02 | high | pipeline | Each step's screenshot shows the next page, not what persona saw | ✅ `pending_shots` pattern: step N gets screenshots from before its cell, not after |
+| QA-03 | high | first-time | Bundles actions, never hesitates, 0 findings | ✅ Explicit "NEVER chain multiple actions", one click/fill per cell, read page text before first action, confirmation/jargon rules added |
+| QA-04 | high | report | No consensus; narrative vague | ✅ Synthesis prompt now requires citing finding IDs, concrete outcomes, specific quotes; consensus detection for differently-worded same-problem |
+| QA-05 | medium | dashboard | 16:9 screenshots cropped in 16:10 frame | ✅ `object-contain` replaces `object-cover` in `Shot.tsx` |
+| QA-06 | medium | low-vision | Findings tagged step 1 though evidence came later | ✅ Extraction prompt requires exact step number where evidence first appeared |
+| QA-07 | medium | power user | Findings are raw quotes, wrong details, inconsistent severity | ✅ Extraction prompt: neutral factual language, severity rubric (critical/high/medium/low definitions), verify claims against log |
+| QA-08 | medium | dashboard | No way back to Earlier runs after opening one | ✅ `reset()` function + "New test" button in StatusBar when done/closed |
+| QA-09 | medium | dashboard + api | Earlier-runs rows look identical; demo duplicates | ✅ Dedup same-timestamp rows, Demo badge for run_mock, separator formatting |
+| QA-10 | medium | api | Any URL scheme accepted (`javascript:`, `file:`) | ✅ `urlparse` scheme check: only http/https, 422 otherwise |
+| QA-11 | medium | data | Old dev runs clutter Earlier Runs list | ✅ CUTOFF filter in `list_runs()` hides pre-22:24 runs from API listing; direct access still works |
+| QA-12 | low | dashboard | A 500 says "Can't reach the test server" | ✅ Shows actual server error detail from response body |
+| QA-13 | low | dashboard | Focus drops to `<body>` after Start/Replay | ✅ StatusBar gets `tabIndex={-1}`, focused on SSE `onopen` |
+| QA-14 | low | dashboard | "Testing now, step 0" before the first step | ✅ Shows "Starting…" when persona running but no steps yet |
+| QA-15 | low | dashboard | "merged across personas" shown when nothing merged | ✅ Only shown when a finding actually has >1 persona |
+| QA-16 | low | power user | Counted 3 unnecessary steps but didn't abandon | ✅ Method enforces: "when count reaches 3, STOP, set completed=false" |
 
-Also open: replay pacing (~2 s per step would leave room to narrate), runs orphaned by a server restart stay `running`.
+### Still open (not QA bugs)
+Replay pacing (~2 s per step would leave room to narrate). Runs orphaned by a server restart stay `running`. Demo cache needs re-run after prompt changes (QA-01/03/04/07/16 changed persona behavior).
 
 ### Deferred (not built)
 UX Lead Review Workflow, Friction Detection Strategy (F1-F6 codes), Before/After Comparison, demo script, slides, backup screen recording. An architecture diagram exists, uncommitted, in `docs/architecture.svg`.

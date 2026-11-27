@@ -58,7 +58,7 @@ _SCAN = """(() => {
     return 'rgb(255, 255, 255)';
   };
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-  const small = {}, faint = {}, unnamed = [];
+  const small = {}, faint = {}, unnamed = [], borderFaint = {};
   for (const e of document.querySelectorAll('body *')) {
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight) continue;
@@ -71,9 +71,19 @@ _SCAN = """(() => {
     if (e.matches('a, button, [role=button], input, select') && !e.innerText.trim() && !e.value && !e.placeholder
         && !e.getAttribute('aria-label') && !e.title && !(e.labels || []).length)
       unnamed.push(e.outerHTML.slice(0, 80));
+    if (e.matches('input, select, textarea')) {
+      const s = getComputedStyle(e);
+      if (s.borderStyle !== 'none' && parseFloat(s.borderWidth) > 0) {
+        const cr = ratio(s.borderColor, bg(e));
+        if (cr < 3) {
+          const name = (e.getAttribute('aria-label') || e.placeholder || e.name || e.type || '').slice(0, 30);
+          borderFaint[name || e.tagName.toLowerCase()] = +cr.toFixed(2);
+        }
+      }
+    }
   }
   const top = o => Object.fromEntries(Object.entries(o).slice(0, 12));
-  return {text_below_16px: top(small), contrast_below_4_5: top(faint), controls_without_accessible_name: unnamed};
+  return {text_below_16px: top(small), contrast_below_4_5: top(faint), controls_without_accessible_name: unnamed, non_text_contrast_below_3: top(borderFaint)};
 })()"""
 _FOCUSED = """(() => {
   const e = document.activeElement;

@@ -20,7 +20,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     padding-inline: 1rem;
     border: 2px solid transparent;
     border-radius: var(--radius-md);
@@ -46,7 +46,7 @@
   .btn-line:disabled { border-color: var(--color-rule); color: var(--color-muted); background: var(--color-paper-2); }
 
   .btn-text {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     padding-inline: 0.25rem;
     color: var(--color-ink);
     font-weight: 700;
@@ -59,7 +59,7 @@
   .btn-text:hover { color: var(--color-accent-strong); }
 
   .field {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     width: 100%;
     padding-inline: 0.75rem;
     border: 2px solid var(--color-bar-rule);
@@ -78,7 +78,7 @@
     display: inline-flex;
     align-items: baseline;
     gap: 0.5rem;
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     padding: 0.45rem 0.75rem;
     border: 2px solid var(--color-ink);
     border-radius: var(--radius-md);

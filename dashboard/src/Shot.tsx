@@ -20,7 +20,7 @@ export function Shot({ src, alt, enlarge = false }: { src: string | null; alt: s
       loading={enlarge ? 'eager' : 'lazy'}
       fetchPriority={enlarge ? 'high' : 'auto'}
       onError={() => setBroken(true)}
-      className="aspect-[16/10] w-full bg-paper-2 object-cover object-top"
+      className="aspect-[16/10] w-full bg-paper-2 object-contain"
     />
   )
   if (!enlarge) return img
@@ -37,10 +37,18 @@ export function Shot({ src, alt, enlarge = false }: { src: string | null; alt: s
       </button>
       <dialog
         ref={dialog}
-        className="lightbox m-auto"
+        className="lightbox relative m-auto"
         aria-label={alt}
         onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
       >
+        <button
+          type="button"
+          onClick={() => dialog.current?.close()}
+          className="absolute top-2 right-2 z-10 flex h-10 w-10 items-center justify-center bg-ink/70 text-paper font-bold text-lg leading-none"
+          aria-label="Close"
+        >
+          &times;
+        </button>
         <img src={src} alt={alt} className="max-h-[80dvh] w-auto" />
         <div className="flex items-center justify-between gap-4 border-t-2 border-ink px-4 py-2">
           <p className="text-sm">{alt}</p>

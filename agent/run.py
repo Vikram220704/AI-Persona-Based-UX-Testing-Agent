@@ -140,13 +140,10 @@ def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path
     # think() carries the thought inside its cell, so one step costs one model request
     shutil.copy(Path(__file__).with_name("repl_helpers.py"), state / "agent-workspace" / "agent_helpers.py")
     steps, seen, read = [], set(), [0]
+    pending_shots: list[str] = []  # screenshot URLs collected after the previous step (what the persona sees NOW)
 
-    def on_step(code, error=""):
-        lines = thoughts_log.read_text(encoding="utf-8").splitlines() if thoughts_log.exists() else []
-        said, read[0] = [json.loads(line) for line in lines[read[0]:]], len(lines)
-        if not said:
-            return  # a cell without think() is the agent poking at its own code, not a user step
-        n = len(steps) + 1
+    def _collect_new_shots(n: int) -> list[str]:
+        """Copy new screenshots from browser-use's folder, return their API URLs."""
         urls = []
         for src in sorted(shots.glob("*.jpg")):
             if src.name not in seen:
@@ -154,6 +151,23 @@ def run_persona(run_id: str, persona: str, url: str, journey: str, run_dir: Path
                 name = f"{persona}_step{n}.jpg" if not urls else f"{persona}_step{n}_{len(urls) + 1}.jpg"
                 shutil.copy(src, run_dir / "screenshots" / name)
                 urls.append(f"/api/screenshots/{run_id}/{name}")
+        return urls
+
+    def on_step(code, error=""):
+        lines = thoughts_log.read_text(encoding="utf-8").splitlines() if thoughts_log.exists() else []
+        said, read[0] = [json.loads(line) for line in lines[read[0]:]], len(lines)
+        if not said:
+            return  # a cell without think() is the agent poking at its own code, not a user step
+        n = len(steps) + 1
+        # QA-02: use screenshots from BEFORE this cell (what the persona saw when thinking)
+        if n == 1:
+            # first step: any screenshots already in the folder are the initial page load
+            urls = _collect_new_shots(n)
+        else:
+            urls = pending_shots.copy()
+        pending_shots.clear()
+        # collect screenshots taken by this cell's execution — they show the RESULT, pending for next step
+        pending_shots.extend(_collect_new_shots(n))
         step = {
             "step_num": n,
             "action": said[-1]["action"] if said else code,
@@ -228,8 +242,18 @@ def extract_findings(persona: str, result: dict) -> list[dict]:
         "helpers or tools. List the indexes of such issues in `tooling`. In "
         "`findings`, list ADDITIONAL issues about the site itself (labels, copy, feedback, contrast, focus, layout, "
         "number of steps) that the participant clearly noticed in its thoughts and that the reported list does not "
-        "already cover, even reworded. Never add automation issues or generic advice. Write each from the "
-        "participant's point of view and cite its step. Use an empty list where nothing applies."
+        "already cover, even reworded. Never add automation issues or generic advice.\n\n"
+        "STEP NUMBERS: For each finding, cite the EXACT step number from the session log where the evidence first "
+        "appeared (the step whose thought or action first shows the problem). Do NOT default to step 1 unless the "
+        "problem truly appeared at login. Cross-check with the log.\n\n"
+        "LANGUAGE: Write each issue in neutral, factual language — NOT in-character quotes or first-person. "
+        "Example: 'Cart icon has no accessible name (aria-label missing)' — not 'I couldn't tell what that icon was'. "
+        "Verify factual claims against the log: use the actual labels, field names, and page elements mentioned in "
+        "the session, not paraphrases.\n\n"
+        "SEVERITY RUBRIC: critical = blocks journey completion entirely; high = significant friction or accessibility "
+        "barrier; medium = noticeable problem but workaround exists; low = minor annoyance or cosmetic issue. "
+        "Apply consistently.\n\n"
+        "Use an empty list where nothing applies."
     )
     x = ask(prompt, Extracted)
     return [f for i, f in enumerate(result["findings"]) if i not in x.tooling] + [f.model_dump() for f in x.findings]
@@ -277,12 +301,17 @@ def build_report(results: dict[str, dict]) -> dict:
         s = ask(
             "You are a UX research lead. Several AI personas each tried the same shopping journey; their sessions are "
             "below.\n\n" + sessions + "\n\nFindings (id [severity] (personas): issue):\n" + listed + "\n\n"
-            "Write a cross-persona narrative (3-6 sentences: who succeeded, who struggled and why, what that means for "
-            "the product). Talk only about the site, never about the personas' automation code. List consensus "
-            "issues: the same underlying problem about the site found by two or more personas, citing the finding "
-            "ids above; list none rather than a stretch. For each persona pick the step whose thought is the most "
-            "telling, in-character quote about the site. For each finding listed with several personas, give a "
-            "neutral rewording.",
+            "NARRATIVE (3-6 sentences): For each persona, state whether they completed or abandoned and in how many "
+            "steps. Cite specific finding IDs (e.g. 'f-003') when explaining what blocked or slowed them. Use "
+            "concrete details from the session (actual labels, text, contrast ratios) — never vague statements like "
+            "'some issues were found'. Talk only about the site, never the personas' automation code.\n\n"
+            "CONSENSUS: Two findings describe the same underlying site problem if they point to the same element or "
+            "the same design flaw, even if worded differently or found on different steps. For example, 'icon-only "
+            "cart button has no label' from one persona and 'cart link has no accessible name' from another are the "
+            "SAME problem. List every such shared problem, citing the finding IDs. List none rather than a stretch.\n\n"
+            "QUOTES: For each persona, pick the step whose thought is the most vivid, specific, in-character reaction "
+            "to a real problem on the site. Avoid generic thoughts like 'looks good' or 'let me continue'.\n\n"
+            "NEUTRAL: For each finding listed with several personas, give a neutral, factual rewording.",
             Synthesis,
         )
         report["narrative"] = s.narrative

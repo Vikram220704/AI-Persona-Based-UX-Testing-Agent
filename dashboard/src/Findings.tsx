@@ -63,7 +63,7 @@ export function Findings(props: {
     <section aria-labelledby="findings-h">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="findings-h" className="text-lg font-bold">
-          Findings{merged && <span className="ml-3 text-sm font-normal text-muted">merged across personas</span>}
+          Findings{merged && findings.some((f) => f.personas && f.personas.length > 1) && <span className="ml-3 text-sm font-normal text-muted">merged across personas</span>}
         </h2>
         {counts.length > 0 && (
           <p className="num text-sm text-ink-2">{counts.map(([s, n]) => `${n} ${s}`).join(', ')}</p>
