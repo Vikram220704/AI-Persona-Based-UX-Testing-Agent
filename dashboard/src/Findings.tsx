@@ -254,21 +254,37 @@ export function Findings(props: {
                       <td className="num hidden px-3 py-2 text-right text-sm sm:table-cell">{f.step}</td>
                       <td className="px-3 py-2">
                         <div role="group" aria-label={`Decision on: ${snippet(f.issue, 60)}`} className="flex flex-wrap gap-1 xl:flex-nowrap">
-                          {DECISIONS.map(([value, label]) => (
-                            <button
-                              key={value}
-                              type="button"
-                              aria-pressed={status === value}
-                              disabled={saving === f.id}
-                              onClick={() => decide(f.id, value)}
-                              className={`seg px-2.5 text-sm ${status === value ? 'seg-on' : ''}`}
-                            >
-                              {label}
-                            </button>
-                          ))}
+                          {DECISIONS.map(([value, label]) => {
+                            const on = status === value
+                            const color = on
+                              ? value === 'accepted' ? 'bg-success text-paper border-success'
+                              : value === 'rejected' ? 'bg-error text-paper border-error'
+                              : 'bg-medium text-ink border-medium'
+                              : ''
+                            return (
+                              <button
+                                key={value}
+                                type="button"
+                                aria-pressed={on}
+                                disabled={saving === f.id}
+                                onClick={() => decide(f.id, value)}
+                                className={`seg px-2.5 text-sm ${on ? color : ''}`}
+                              >
+                                {on && value === 'accepted' && <Check />}
+                                {on && value === 'rejected' && <Cross />}
+                                {label}
+                              </button>
+                            )
+                          })}
                         </div>
+                        {saving === f.id && (
+                          <p className="mt-1 text-sm text-muted" role="status">Saving…</p>
+                        )}
                         {failed === f.id && (
                           <p className="mt-1 text-sm font-bold text-error" role="alert">Not saved. Try again.</p>
+                        )}
+                        {status && status !== 'pending' && saving !== f.id && failed !== f.id && (
+                          <p className="mt-1 text-sm text-success" role="status">Saved</p>
                         )}
                       </td>
                     </tr>
@@ -296,12 +312,17 @@ export function Findings(props: {
                                     {ai.evidence_grade && <EvidenceBadge grade={ai.evidence_grade} />}
                                   </p>
                                   <p className="wrap-break-word">{ai.note}</p>
-                                  <p className="text-sm wrap-break-word"><span className="font-bold">Fix:</span> {ai.fix}</p>
+                                  <p className="text-sm wrap-break-word"><span className="font-bold">Suggested fix:</span> {ai.fix}</p>
                                   <p className="text-sm text-ink-2 wrap-break-word">
                                     <span className="font-bold">Rule:</span> {ruleName(ai.rule)}
                                     {ai.rule.includes(':') && `, ${ai.rule.slice(ai.rule.indexOf(':') + 1).trim()}`}
                                   </p>
                                 </div>
+                              )}
+                              {!ai && f.suggested_fix && (
+                                <p className="max-w-[70ch] text-sm wrap-break-word">
+                                  <span className="font-bold">Suggested fix:</span> {f.suggested_fix}
+                                </p>
                               )}
                               {canShow({ persona: f.persona, step_num: f.step }) && (
                                 <button
@@ -319,11 +340,22 @@ export function Findings(props: {
                                   value={drafts[f.id] ?? reviews[f.id]?.notes ?? ''}
                                   onChange={(e) => setDrafts((prev) => ({ ...prev, [f.id]: e.target.value }))}
                                   onBlur={(e) => {
-                                    if (decided(f.id) && e.target.value !== reviews[f.id].notes) decide(f.id, status!, e.target.value)
+                                    if (decided(f.id) && e.target.value !== (reviews[f.id]?.notes ?? '')) decide(f.id, status!, e.target.value)
                                   }}
-                                  placeholder={decided(f.id) ? 'Saved when you leave the field' : 'Saved with your decision'}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && decided(f.id)) {
+                                      e.preventDefault()
+                                      const val = (e.target as HTMLInputElement).value
+                                      if (val !== (reviews[f.id]?.notes ?? '')) decide(f.id, status!, val)
+                                    }
+                                  }}
+                                  placeholder={decided(f.id) ? 'Type and press Enter or leave the field to save' : 'Pick a decision first, then add notes'}
+                                  disabled={!decided(f.id)}
                                   className="notes"
                                 />
+                                {!decided(f.id) && (
+                                  <span className="font-normal text-muted">Accept or reject this finding first to enable notes.</span>
+                                )}
                               </label>
                             </div>
                           </div>

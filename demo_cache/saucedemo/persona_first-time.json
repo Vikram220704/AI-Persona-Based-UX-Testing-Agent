@@ -255,7 +255,8 @@
       "severity": "medium",
       "persona": "first-time",
       "category": "navigation",
-      "friction_code": "F2"
+      "friction_code": "F2",
+      "suggested_fix": "Ensure the entire cart icon container is clearly defined as the active link area."
     },
     {
       "id": "f-002",
@@ -265,7 +266,8 @@
       "severity": "medium",
       "persona": "first-time",
       "category": "usability",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Optimize button responsiveness to ensure click events are registered instantly."
     },
     {
       "id": "f-003",
@@ -275,7 +277,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "content",
-      "friction_code": "F2"
+      "friction_code": "F2",
+      "suggested_fix": "Replace technical jargon with plain, descriptive language in all product descriptions."
     },
     {
       "id": "f-004",
@@ -285,7 +288,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "content",
-      "friction_code": "F6"
+      "friction_code": "F6",
+      "suggested_fix": "Display a confirmation banner or update button state to indicate success."
     },
     {
       "id": "f-005",
@@ -295,7 +299,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "content",
-      "friction_code": "F2"
+      "friction_code": "F2",
+      "suggested_fix": "Label payment methods with recognizable names like 'Credit Card Ending in 3133'."
     },
     {
       "id": "f-006",
@@ -305,7 +310,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "usability",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Ensure the password field accepts input immediately upon focus."
     },
     {
       "id": "f-007",
@@ -315,7 +321,8 @@
       "severity": "low",
       "persona": "first-time",
       "category": "usability",
-      "friction_code": "F3"
+      "friction_code": "F3",
+      "suggested_fix": "Remove any requirements that force the user to re-enter form data."
     }
   ]
 }

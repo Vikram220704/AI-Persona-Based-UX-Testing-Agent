@@ -27,6 +27,7 @@ export interface Finding {
   persona: string
   category: Category
   friction_code?: string | null
+  suggested_fix?: string
   personas?: string[]
   review_status?: ReviewStatus
   review_notes?: string

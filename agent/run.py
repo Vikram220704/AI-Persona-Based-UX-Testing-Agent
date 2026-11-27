@@ -36,7 +36,8 @@ RUNS = ROOT / "runs"
 load_dotenv(ROOT / ".env")
 MODEL = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-5.6-luna")
 ANALYSIS_MODEL = os.getenv("AZURE_OPENAI_ANALYSIS_DEPLOYMENT", MODEL)
-MAX_STEPS, TIMEOUT_S = 30, 300  # stuck detection per persona: model requests, seconds
+MAX_STEPS = int(os.getenv("MAX_STEPS", "50"))
+TIMEOUT_S = int(os.getenv("TIMEOUT_S", "420"))
 SEVERITY = ["critical", "high", "medium", "low"]
 STEP_LINE = re.compile(r"step \d+: (.*)", re.S)
 TOOL_NOISE = re.compile(
@@ -57,6 +58,7 @@ class Finding(BaseModel):
     category: Literal["accessibility", "usability", "content", "navigation", "performance"]
     friction_code: FrictionCode | None = Field(None, description=(
         "F1=dead end, F2=confusing label, F3=too many steps, F4=unclear error, F5=abandonment, F6=missing feedback"))
+    suggested_fix: str = Field("", description="one concrete change to the site that would fix this issue, naming the element")
 
 
 class PersonaResult(BaseModel):
@@ -480,7 +482,8 @@ def build_graph(run_id: str, url: str, journey: str, personas: list[str], run_di
                 shot = max((n for n in shots if n <= f["step"]), default=None)  # nearest screenshot at or before
                 mine.append({"id": f"f-{first_id + len(mine):03d}", "step": f["step"], "screenshot": shots.get(shot),
                              "issue": f["issue"], "severity": f["severity"], "persona": persona,
-                             "category": f["category"], "friction_code": f.get("friction_code")})
+                             "category": f["category"], "friction_code": f.get("friction_code"),
+                             "suggested_fix": f.get("suggested_fix", "")})
                 emit({"event": "finding", "finding": mine[-1]})
             result["findings"] = mine
             write_json(run_dir / f"persona_{persona}.json", {"persona": persona, "url": url, **result})
