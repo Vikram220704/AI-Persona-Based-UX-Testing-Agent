@@ -82,6 +82,14 @@ components:
     textColor: "{colors.paper}"
     rounded: "{rounded.md}"
     height: "40px"
+  segment:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.md}"
+    height: "40px"
+  segment-on:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.paper}"
   thought-caption:
     backgroundColor: "{colors.caption}"
     textColor: "{colors.ink}"
@@ -124,7 +132,7 @@ One family, Atkinson Hyperlegible Next (self-hosted, variable 200 to 800), chose
 
 ## Layout
 
-Capped container (90rem). Top bar with the run form, a status line, then a two-thirds / one-third grid: live view (screenshot beside the thought) and the persona roster. Below: per-persona strips (horizontal scroll, snap) and the findings table. Everything stacks under 64rem; the table hides persona, category and step columns on narrow screens and folds them under the issue.
+Capped container (90rem). Top bar with the run form (URL, journey, start), a status line, then a two-thirds / one-third grid: the viewer (screenshot beside the thought) and the persona roster. One viewer serves live and replay: a persona segment picks whose steps to see, Previous / Next and the arrow keys walk them, and a full-width filmstrip of that persona's panels sits under both columns. Below: the report (narrative, per-persona outcome rows with a step bar and closing quote, shared problems) and the findings table with persona filter segments. Everything stacks under 64rem; the table hides persona, category and step columns on narrow screens and folds them under the issue.
 
 ## Elevation & Depth
 
@@ -136,7 +144,7 @@ Square panels; 6px radius on controls, 3px on severity tags.
 
 ## Components
 
-Buttons (primary magenta, bar outline on ink, line outline on paper), the bar URL field, the thought caption, strip panels, the persona roster, severity tags, the expandable findings row, and a native `<dialog>` lightbox for screenshots.
+Buttons (primary magenta, bar outline on ink, line outline on paper), the bar URL field and journey select, segments (ink outline, ink fill when pressed, with a muted count; used for persona choice and findings filters), the thought caption, filmstrip panels (whole panel is the hit area), the persona roster, the report's outcome rows (step bar in ink when completed, error red otherwise), severity tags, bordered persona tags, the expandable findings row, and a native `<dialog>` lightbox for screenshots.
 
 ## Do's and Don'ts
 

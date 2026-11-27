@@ -2,6 +2,8 @@
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low'
 export type Category = 'accessibility' | 'usability' | 'content' | 'navigation' | 'performance'
+export type Journey = 'full' | 'short'
+export type Outcome = 'completed' | 'abandoned' | 'timeout' | 'error'
 
 export interface Finding {
   id: string
@@ -11,6 +13,7 @@ export interface Finding {
   severity: Severity
   persona: string
   category: Category
+  personas?: string[]
 }
 
 export interface Step {
@@ -21,12 +24,20 @@ export interface Step {
   screenshot: string | null
 }
 
+export interface Report {
+  narrative: string
+  consensus: { issue: string; severity: Severity; personas: string[]; finding_ids: string[] }[]
+  personas: Record<string, { completed: boolean; steps_taken: number; outcome: Outcome; quote: string }>
+  findings: Finding[]
+}
+
 export type RunEvent =
   | { event: 'run_started'; run_id: string; url: string; personas: string[] }
   | { event: 'persona_started'; run_id: string; persona: string }
   | ({ event: 'step'; run_id: string } & Step)
   | { event: 'finding'; run_id: string; finding: Finding }
   | { event: 'persona_complete'; run_id: string; persona: string; completed: boolean; steps_taken: number }
+  | { event: 'report'; run_id: string; report: Report }
   | { event: 'run_complete'; run_id: string; summary: { personas: number; findings: number; completed?: string[] } }
   | { event: 'error'; run_id: string; message: string }
 
@@ -38,7 +49,7 @@ export interface RunListItem {
 }
 
 // Dashboard state built up from the event stream.
-export type PersonaStatus = 'waiting' | 'running' | 'completed' | 'abandoned'
+export type PersonaStatus = 'waiting' | 'running' | Outcome
 
 export interface PersonaRun {
   status: PersonaStatus
@@ -52,6 +63,7 @@ export interface Run {
   personas: string[]
   byPersona: Record<string, PersonaRun>
   findings: Finding[]
+  report: Report | null
   latest: Step | null
   complete: boolean
   error: string | null
@@ -61,12 +73,17 @@ export type Conn = 'idle' | 'starting' | 'connecting' | 'live' | 'reconnecting' 
 
 export type StepRef = { persona: string; step_num: number }
 
-export const PERSONAS: Record<string, { name: string; trait: string }> = {
-  'first-time': { name: 'First-time user', trait: 'Reads every label, hesitates on anything unfamiliar' },
-  'low-vision': { name: 'Low-vision user', trait: 'Needs large text and high contrast, tabs through the page' },
-  'power-user': { name: 'Impatient power user', trait: 'Skips help text, wants the fewest steps to done' },
+export const PERSONAS: Record<string, { name: string; short: string; trait: string }> = {
+  'first-time': { name: 'First-time user', short: 'First-time', trait: 'Reads every label, hesitates on anything unfamiliar' },
+  'low-vision': { name: 'Low-vision user', short: 'Low-vision', trait: 'Needs large text and high contrast, tabs through the page' },
+  'power-user': { name: 'Impatient power user', short: 'Power user', trait: 'Skips help text, wants the fewest steps to done' },
 }
+export const PERSONA_IDS = Object.keys(PERSONAS)
 
 export const personaName = (id: string) => PERSONAS[id]?.name ?? id
+export const personaShort = (id: string) => PERSONAS[id]?.short ?? id
+export const findingPersonas = (f: Finding) => (f.personas?.length ? f.personas : [f.persona])
 
 export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low']
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`

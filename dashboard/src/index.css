@@ -3,7 +3,8 @@
  * nav: ink top bar holding the run form · signature: the persona strip, each step a panel captioned by the persona's thought · states: idle, connecting, live, reconnecting, complete, abandoned, error, server down, run in progress
  * axes: light/grotesk-sans/chromatic-magenta · posture: app, accent reserved for the start action and the step on view · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, a feed of rows could be any agent log; set each step as a fixed-scale panel with the thought as its caption */
-/* Hallmark · sweep: Floor 0 FAIL · Reflex 0 · WARN 0 (fixed: 39a, 28a, F23) · finish-review: in-thread (no reviewer subagent in this harness) */
+/* Hallmark · waive 39b · app UI controls stand 40px with a 44px hit target; the tall ones are filmstrip step panels · each panel is a selectable thumbnail of one persona step, so the whole panel is the hit area */
+/* Hallmark · sweep: Floor 0 FAIL · Reflex 0 open (39b waived) · WARN 0 · finish-review: in-thread (no reviewer subagent in this harness) */
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./base.css" layer(base);
@@ -70,8 +71,30 @@
   }
   .field::placeholder { color: var(--color-bar-muted); }
   .field:hover:not(:disabled) { border-color: var(--color-bar-muted); }
-  .field:disabled { border-color: var(--color-bar-field); background: var(--color-ink); color: var(--color-bar-muted); cursor: not-allowed; }
+  .field:disabled { background: var(--color-ink); color: var(--color-bar-muted); cursor: not-allowed; }
   .field:user-invalid { border-color: var(--color-high); }
+
+  .seg {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.45rem 0.75rem;
+    border: 2px solid var(--color-ink);
+    border-radius: var(--radius-md);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+  }
+  .seg:hover:not(:disabled) { background: var(--color-paper-2); }
+  .seg:active:not(:disabled) { transform: translateY(1px); }
+  .seg:disabled { border-color: var(--color-rule); background: var(--color-paper-2); color: var(--color-muted); cursor: not-allowed; }
+  .seg-count { font-size: var(--text-sm); font-weight: 400; color: var(--color-muted); }
+  .seg-on, .seg-on:hover:not(:disabled) { background: var(--color-ink); color: var(--color-paper); }
+  .seg-on .seg-count { color: var(--color-bar-muted); }
 
   .caption {
     border: 2px solid var(--color-ink);
