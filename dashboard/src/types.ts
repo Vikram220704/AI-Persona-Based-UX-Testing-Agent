@@ -6,6 +6,15 @@ export type Journey = 'full' | 'short'
 export type Outcome = 'completed' | 'abandoned' | 'timeout' | 'error'
 
 export type ReviewStatus = 'pending' | 'accepted' | 'rejected' | 'needs_info'
+export type Verdict = 'confirmed' | 'disputed' | 'unsure'
+
+export interface AIReview {
+  finding_id: string
+  verdict: Verdict
+  rule: string
+  note: string
+  fix: string
+}
 
 export interface Finding {
   id: string
@@ -34,6 +43,7 @@ export interface Report {
   consensus: { issue: string; severity: Severity; personas: string[]; finding_ids: string[] }[]
   personas: Record<string, { completed: boolean; steps_taken: number; outcome: Outcome; quote: string }>
   findings: Finding[]
+  ai_reviews?: AIReview[]
 }
 
 export type RunEvent =
@@ -43,6 +53,7 @@ export type RunEvent =
   | { event: 'finding'; run_id: string; finding: Finding }
   | { event: 'persona_complete'; run_id: string; persona: string; completed: boolean; steps_taken: number; outcome?: Outcome }
   | { event: 'report'; run_id: string; report: Report }
+  | { event: 'ai_review'; run_id: string; reviews: AIReview[]; error?: string }
   | { event: 'run_complete'; run_id: string; summary: { personas: number; findings: number; completed?: string[] } }
   | { event: 'error'; run_id: string; message: string }
 
@@ -70,6 +81,9 @@ export interface Run {
   byPersona: Record<string, PersonaRun>
   findings: Finding[]
   report: Report | null
+  // null until the reviewer has run; an empty object when it found nothing to review or failed
+  aiReviews: Record<string, AIReview> | null
+  aiReviewError: string | null
   latest: Step | null
   complete: boolean
   errors: string[]
@@ -93,5 +107,10 @@ export const findingPersonas = (f: Finding) => (f.personas?.length ? f.personas 
 export const JOURNEYS: Record<Journey, string> = { full: 'full checkout', short: 'short journey, login to cart' }
 
 export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low']
+
+export const VERDICT_WORD: Record<Verdict, string> = { confirmed: 'Confirmed', disputed: 'Disputed', unsure: 'Unsure' }
+
+// "hallmark, focus: every interactive element ..." -> "hallmark, focus"
+export const ruleName = (rule: string) => rule.split(':')[0]
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`

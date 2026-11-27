@@ -8,11 +8,11 @@
 | 1 Core loop | Done | First-time persona completed Sauce Demo checkout live (run `run_20261127_202214`) |
 | 2 All personas + findings | Done | 3 personas, LangGraph chain, findings extraction, merge + synthesis, gallery, filters, report view |
 | 3 Integration + polish | Done | Cached real run; impeccable audit fixed; hallmark sloplint clean; UX Lead Review workflow built; Friction Detection (F1-F6) built |
-| 4 Demo prep | In progress | All 16 QA bugs fixed; screenshots every step; extract_findings strengthened for thought-based observations; need re-cache with new prompts |
+| 4 Demo prep | In progress | All 16 QA bugs fixed; screenshots every step; AI design reviewer node built; demo re-cached with new prompts + reviews (`run_20261128_003325`) |
 
-**Run it** (repo root): `.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000` and `cd dashboard; npm run dev` → http://localhost:5173. Real run without the server: `.\.venv\Scripts\python.exe -m agent.run https://www.saucedemo.com` (`--short` for the 3-step journey). Contract check: `.\.venv\Scripts\python.exe -m backend.check_api`. Cache a run as the demo: `.\.venv\Scripts\python.exe -m backend.cache_demo <run_id>`. Needs `GOOGLE_API_KEY` in `.env`.
+**Run it** (repo root): `.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000` and `cd dashboard; npm run dev` → http://localhost:5173. Real run without the server: `.\.venv\Scripts\python.exe -m agent.run https://www.saucedemo.com` (`--short` for the 3-step journey). Contract check: `.\.venv\Scripts\python.exe -m backend.check_api`. Cache a run as the demo: `.\.venv\Scripts\python.exe -m backend.cache_demo <run_id>`. Re-run only the AI review on a finished run (one Gemini request): `.\.venv\Scripts\python.exe -m backend.review_run <run_id|run_mock>`. Needs `GOOGLE_API_KEY` in `.env`.
 
-**Current cached demo** (`run_20261127_222406`, 148 s): first-time completed in 6 steps, 0 findings; low-vision completed in 7 steps (no visible focus ring, 14px text, icon-only cart); power user completed in 5 steps (no autofill, separate cart page, redundant overview). No consensus item, so the "3/3 personas" moment does not show yet.
+**Current cached demo** (`run_20261128_003325`, ~190 s): first-time completed in 21 steps (7 findings, incl. `carry.allTheThings()` jargon, no add-to-cart confirmation); low-vision completed in 9 steps (keyboard reachability, invisible focus, small low-contrast text, unnamed cart icon); power user abandoned at step 4 (separate cart page, redundant overview). 16 findings; AI reviewer: 8 confirmed, 4 disputed (3 are the persona's own automation retries), 4 unsure (focus/contrast a screenshot cannot prove). No consensus item, so the "3/3 personas" moment does not show yet.
 
 ### Changed during the build
 - **LLM**: Flash-Lite, not Flash (free-tier quota; see Decisions). Browsing on `gemini-3.5-flash-lite`, findings extraction + report on `gemini-3.1-flash-lite` (separate 500/day quota). A full 3-persona run is ~25-50 requests.
@@ -48,7 +48,13 @@ Replay pacing (~2 s per step would leave room to narrate). Runs orphaned by a se
 ### Deferred (not built)
 Before/After Comparison, demo script, slides, backup screen recording.
 
-### Recently built (this session)
+### Recently built (AI reviewer + review queue)
+- **AI design reviewer**: a `review` LangGraph node after `report`. One multimodal Gemini call (analysis model) checks every merged finding against its screenshot, the persona's thought at that step and `REVIEW_RULES` (the parts of impeccable, hallmark and taste that judge someone else's site: system status, plain language, labels on icons, error recovery, hierarchy, cognitive load, contrast, focus ring, 16px text, visible labels, verb+object buttons, field-level errors, 44px targets). Returns `{finding_id, verdict: confirmed|disputed|unsure, rule, note, fix}` per finding; saved as `report.json.ai_reviews`, streamed as the `ai_review` event between `report` and `run_complete`. On failure the event carries `error` and the report stands. Pitch wording: "grounded in rules from impeccable, hallmark and taste", not "runs those tools".
+- **Idle screen**: only the top bar, Replay demo run and Earlier runs. Live view, Personas, Report and the review queue appear once a run starts.
+- **Reviewer subtitle**: on steps that produced a finding, an ink band joined under the persona's thought (cyan stays persona-only, magenta stays primary-action-only). Subtitles appear once the whole run finishes (one call after all findings); before that the band says the reviewer will check it. Filmstrip tiles say "Step N, 1 finding".
+- **Review queue** (was Findings): AI verdict + note under every issue; Accept / Reject / Needs info on every row without expanding; "N of M reviewed" from `reviews.json`; reviewer notes in the expanded row (saved with the decision, or on blur once decided); full rule and fix in the expanded row; "Not saved" error per row. Hard-coded green/red/yellow review colours replaced by tokens.
+
+### Earlier this session
 UX Lead Review Workflow (PUT /api/runs/{run_id}/findings/{finding_id}/review, Accept/Reject/Needs-info UI in dashboard), Friction Detection Strategy (F1-F6 codes classified by extract_findings, shown as badges in findings table), screenshots every step (think() captures screenshot), extract_findings strengthened to catch thought-based observations. Architecture diagram committed in `docs/`.
 
 ---
@@ -84,8 +90,8 @@ UX Lead Review Workflow (PUT /api/runs/{run_id}/findings/{finding_id}/review, Ac
 | Data storage | Folder-based: `runs/<run_id>/` with JSON + screenshots (gitignored); cached demo run committed in `demo_cache/saucedemo/` |
 | Findings schema | `{step, screenshot, issue, severity, persona, suggested_fix}` — extend if needed |
 | Report aggregation | Code-merge + LLM synthesis |
-| UX lead review | Deferred. Planned: taste/impeccable/hallmark as AI design reviewers + human accept/reject UI in dashboard |
-| Dashboard layout | Single page: live progress + findings table + screenshot gallery |
+| UX lead review | Built. AI design reviewer node (rules from taste/impeccable/hallmark) gives each finding a verdict; human accepts/rejects in the review queue |
+| Dashboard layout | Single page. Idle: start + earlier runs only. Run: live view with reviewer subtitles + personas + report + review queue |
 | Entry point | URL input + "Start Test" button (Sauce Demo as default value) |
 | Stuck detection | Max 30 steps + 5 min timeout per persona. "Abandoned" = valid finding |
 | Screenshot strategy | Every step (think() captures screenshot automatically) |
@@ -206,6 +212,8 @@ Agent output format must match dashboard expectations. Dev 1 and Dev 2 must agre
 {"event": "step", "run_id": "...", "persona": "...", "step_num": 3, "action": "click 'Add to Cart'", "thought": "This button seems obvious", "screenshot": "path/to/img.png"}
 {"event": "persona_complete", "run_id": "...", "persona": "...", "completed": true, "steps_taken": 8}
 {"event": "finding", "run_id": "...", "finding": {...}}
+{"event": "report", "run_id": "...", "report": {...}}
+{"event": "ai_review", "run_id": "...", "reviews": [{"finding_id": "f-001", "verdict": "confirmed", "rule": "hallmark, focus: ...", "note": "...", "fix": "..."}], "error": "only on failure"}
 {"event": "run_complete", "run_id": "...", "summary": {...}}
 ```
 
@@ -253,6 +261,8 @@ Three-layer review process:
 Agent produces raw findings with `suggested_fix` from persona journeys. These are unvalidated.
 
 ### Layer 2: AI Design Review (automated — taste/impeccable/hallmark)
+**As built**: the skills are coding-agent instructions, not services, so the `review` node uses a Gemini reviewer prompt built from their rules (see "Recently built" above). The original plan, kept for reference:
+
 After agent run completes, run design tools against target app pages where findings were detected:
 - **impeccable** `audit` — validates accessibility findings (contrast, labels, keyboard nav). Confirms or disputes agent's accessibility claims with deterministic rules (62-rule slop detector, no LLM).
 - **impeccable** `critique` — reviews page design quality at friction points. Adds design-perspective findings agent may have missed.

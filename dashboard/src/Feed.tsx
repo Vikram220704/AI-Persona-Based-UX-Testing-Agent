@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Shot } from './Shot'
-import { PERSONAS, PERSONA_IDS, personaName, plural } from './types'
-import type { Conn, PersonaRun, PersonaStatus, Run, RunListItem, Step, StepRef } from './types'
+import { PERSONAS, PERSONA_IDS, VERDICT_WORD, personaName, plural, ruleName } from './types'
+import type { Conn, Finding, PersonaRun, PersonaStatus, Run, RunListItem, Step, StepRef } from './types'
 
 interface Props {
   run: Run
   conn: Conn
-  history: RunListItem[]
   shown: Step | null
   pinned: StepRef | null
   onPin: (ref: StepRef | null) => void
-  onOpenRun: (runId: string) => void
-  onReplay: () => void
 }
+
+const stepFindings = (findings: Finding[], persona: string, step: number) =>
+  findings.filter((f) => f.persona === persona && f.step === step)
 
 export const streaming = (c: Conn) => c === 'starting' || c === 'connecting' || c === 'live' || c === 'reconnecting'
 
@@ -20,7 +20,7 @@ export const streaming = (c: Conn) => c === 'starting' || c === 'connecting' || 
 export function Feed(props: Props) {
   const { run, conn, pinned } = props
   const { shown, onPin } = props
-  const title = pinned ? 'Replay' : streaming(conn) || !run.runId ? 'Live view' : 'Replay'
+  const title = pinned || !streaming(conn) ? 'Replay' : 'Live view'
   return (
     <section aria-labelledby="now-h" className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div className="min-w-0 lg:col-start-1 lg:row-start-1">
@@ -29,7 +29,13 @@ export function Feed(props: Props) {
       </div>
       {shown && (
         <div className="min-w-0 lg:col-span-2">
-          <Filmstrip steps={run.byPersona[shown.persona]?.steps ?? []} shown={shown} ended={run.byPersona[shown.persona]} onPin={onPin} />
+          <Filmstrip
+            steps={run.byPersona[shown.persona]?.steps ?? []}
+            findings={run.findings}
+            shown={shown}
+            ended={run.byPersona[shown.persona]}
+            onPin={onPin}
+          />
         </div>
       )}
       <aside aria-labelledby="personas-h" className="min-w-0 lg:col-start-2 lg:row-start-1">
@@ -123,17 +129,20 @@ function Viewer({ run, conn, shown, pinned, onPin }: Props & { shown: Step }) {
             {live && <span className="font-bold text-accent">Live</span>}
             {live && <Since key={`${shown.persona}-${shown.step_num}`} />}
           </p>
-          {shown.thought.trim() ? (
-            <blockquote
-              className={`caption max-w-[40rem] wrap-break-word ${
-                !shown.screenshot ? 'px-5 py-4 text-2xl' : long ? 'px-4 py-3 text-lg' : 'px-4 py-3 text-xl'
-              }`}
-            >
-              <p>“{shown.thought}”</p>
-            </blockquote>
-          ) : (
-            <p className="max-w-[40rem] bg-paper-2 px-4 py-3 text-muted">The persona did not think aloud at this step.</p>
-          )}
+          <div className="flex max-w-[40rem] flex-col">
+            {shown.thought.trim() ? (
+              <blockquote
+                className={`caption wrap-break-word ${
+                  !shown.screenshot ? 'px-5 py-4 text-2xl' : long ? 'px-4 py-3 text-lg' : 'px-4 py-3 text-xl'
+                }`}
+              >
+                <p>“{shown.thought}”</p>
+              </blockquote>
+            ) : (
+              <p className="bg-paper-2 px-4 py-3 text-muted">The persona did not think aloud at this step.</p>
+            )}
+            <ReviewerSubtitle run={run} findings={stepFindings(run.findings, shown.persona, shown.step_num)} />
+          </div>
           {!shown.screenshot && <p className="text-sm text-muted">No screenshot was taken at this step.</p>}
           <p className="text-sm">
             <span className="text-muted">Action </span>
@@ -162,8 +171,37 @@ function Viewer({ run, conn, shown, pinned, onPin }: Props & { shown: Step }) {
   )
 }
 
-function Filmstrip({ steps, shown, ended, onPin }: {
+// The AI design reviewer's verdict, set under the persona's thought like a film subtitle.
+function ReviewerSubtitle({ run, findings }: { run: Run; findings: Finding[] }) {
+  if (findings.length === 0) return null
+  if (!run.aiReviews) {
+    if (run.complete) return null
+    return (
+      <p className="subtitle subtitle-muted px-4 py-2 text-sm">
+        {findings.length === 1 ? 'A finding came from this step.' : `${plural(findings.length, 'finding')} came from this step.`}{' '}
+        The AI design reviewer checks it once every persona has finished.
+      </p>
+    )
+  }
+  const reviewed = findings.flatMap((f) => (run.aiReviews?.[f.id] ? [run.aiReviews[f.id]] : []))
+  if (reviewed.length === 0) return null
+  return (
+    <div className="subtitle divide-y divide-bar-rule" aria-label="AI design reviewer">
+      {reviewed.map((r) => (
+        <div key={r.finding_id} className="flex flex-col gap-1 px-4 py-3">
+          <p className="text-sm font-bold">AI design reviewer: {VERDICT_WORD[r.verdict].toLowerCase()}</p>
+          <p className="wrap-break-word">{r.note}</p>
+          <p className="subtitle-muted text-sm wrap-break-word">Fix: {r.fix}</p>
+          <p className="subtitle-muted text-sm">Rule: {ruleName(r.rule)}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Filmstrip({ steps, findings, shown, ended, onPin }: {
   steps: Step[]
+  findings: Finding[]
   shown: Step
   ended?: PersonaRun
   onPin: (ref: StepRef) => void
@@ -183,6 +221,7 @@ function Filmstrip({ steps, shown, ended, onPin }: {
     <ol ref={list} className="strip relative flex gap-2 overflow-x-auto pb-2" aria-label={`${personaName(shown.persona)} steps`}>
       {steps.map((s) => {
         const on = s.step_num === shown.step_num
+        const found = stepFindings(findings, s.persona, s.step_num).length
         return (
           <li key={s.step_num} className="enter flex w-44 shrink-0">
             <button
@@ -197,7 +236,10 @@ function Filmstrip({ steps, shown, ended, onPin }: {
               <span className="flex-1 border-y-2 border-ink bg-caption px-2 py-1.5 text-sm wrap-anywhere">
                 {s.thought.trim() ? `“${snippet(s.thought)}”` : <span className="text-muted">No thought aloud</span>}
               </span>
-              <span className="num px-2 py-1.5 text-xs font-bold">Step {s.step_num}</span>
+              <span className="num px-2 py-1.5 text-xs font-bold">
+                Step {s.step_num}
+                {found > 0 && <span className="font-normal">, {plural(found, 'finding')}</span>}
+              </span>
             </button>
           </li>
         )
@@ -227,7 +269,7 @@ function Since() {
   return s < 5 ? null : <span className="num text-muted">{s}s since this step, next one on its way</span>
 }
 
-function Placeholder({ run, conn, history, onOpenRun, onReplay }: Props) {
+function Placeholder({ run, conn }: Props) {
   if (streaming(conn)) {
     return (
       <div className="grid items-start gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" aria-busy="true">
@@ -243,18 +285,28 @@ function Placeholder({ run, conn, history, onOpenRun, onReplay }: Props) {
     )
   }
 
-  if (run.runId) return <p className="bg-paper-2 p-6 text-muted">This run ended before any steps arrived.</p>
+  return <p className="bg-paper-2 p-6 text-muted">This run ended before any steps arrived.</p>
+}
 
+export function Idle({ history, onOpenRun, onReplay }: {
+  history: RunListItem[]
+  onOpenRun: (runId: string) => void
+  onReplay: () => void
+}) {
   const recent = [...history]
     .filter((r) => r.run_id && r.url)
     .sort((a, b) => (b.started_at ?? '').localeCompare(a.started_at ?? ''))
     .filter((r, i, arr) => r.run_id === 'run_mock' || !arr.some((o, j) => j < i && o.url === r.url && o.started_at === r.started_at))
     .slice(0, 5)
   return (
-    <div className="flex flex-col gap-5 bg-paper-2 p-6">
-      <p className="max-w-[52ch] text-lg">
-        Start a test to watch each persona shop the site and think aloud at every step.
-      </p>
+    <section aria-labelledby="start-h" className="flex max-w-3xl flex-col gap-5 bg-paper-2 p-6">
+      <div className="flex flex-col gap-2">
+        <h2 id="start-h" className="text-lg font-bold">Test a site with three AI personas</h2>
+        <p className="max-w-[60ch]">
+          Enter a site above and start a test. Each persona shops it and thinks aloud at every step, an AI design
+          reviewer checks what they hit, and you accept or reject each finding.
+        </p>
+      </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <button type="button" className="btn btn-line" onClick={onReplay}>
           Replay demo run
@@ -286,7 +338,7 @@ function Placeholder({ run, conn, history, onOpenRun, onReplay }: Props) {
           </ul>
         </div>
       )}
-    </div>
+    </section>
   )
 }
 
@@ -362,13 +414,13 @@ function formatDate(s: string) {
   return Number.isNaN(d.getTime()) ? s : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-const Check = () => (
+export const Check = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.25" aria-hidden="true">
     <path d="M3 8.5l3.2 3L13 4.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 )
 
-const Cross = () => (
+export const Cross = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.25" aria-hidden="true">
     <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
   </svg>
