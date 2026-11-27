@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T15:10:00Z",
+  "title": "Design System: Persona UX Testing",
+  "extensions": {
+    "colorMeta": {
+      "paper": { "role": "neutral", "displayName": "Cool Paper", "canonical": "oklch(98.5% 0.004 240)" },
+      "ink": { "role": "neutral", "displayName": "Panel Ink", "canonical": "oklch(21% 0.02 255)" },
+      "caption": { "role": "secondary", "displayName": "Caption Cyan", "canonical": "oklch(94.5% 0.035 215)" },
+      "accent": { "role": "primary", "displayName": "Now Magenta", "canonical": "oklch(53% 0.21 350)" }
+    },
+    "typographyMeta": {
+      "thought": { "displayName": "Thought", "purpose": "Persona think-aloud captions; the largest running text." },
+      "action": { "displayName": "Action", "purpose": "Agent commands such as click 'Login'." }
+    },
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "State changes and the panel entrance." },
+      { "name": "dur-micro", "value": "120ms", "purpose": "Hover, press, chevron." },
+      { "name": "dur-short", "value": "220ms", "purpose": "A new panel or step entering." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "40rem" },
+      { "name": "md", "value": "48rem" },
+      { "name": "lg", "value": "64rem" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Start test. The only filled button.",
+      "html": "<button class=\"ds-btn-primary\">Start test</button>",
+      "css": ".ds-btn-primary { min-height: 40px; padding: 0 16px; border: 2px solid transparent; border-radius: 6px; background: var(--color-accent); color: var(--color-accent-ink); font-weight: 700; cursor: pointer; transition: background-color 120ms cubic-bezier(0.16,1,0.3,1); } .ds-btn-primary:hover { background: var(--color-accent-strong); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Line Button",
+      "kind": "button",
+      "refersTo": "button-line",
+      "description": "Secondary actions on paper.",
+      "html": "<button class=\"ds-btn-line\">Show step 3</button>",
+      "css": ".ds-btn-line { min-height: 40px; padding: 0 16px; border: 2px solid var(--color-ink); border-radius: 6px; background: var(--color-paper); color: var(--color-ink); font-weight: 700; cursor: pointer; } .ds-btn-line:hover { background: var(--color-paper-2); } .ds-btn-line:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }"
+    },
+    {
+      "name": "Thought Caption",
+      "kind": "custom",
+      "refersTo": "thought-caption",
+      "description": "The persona's thought for a step.",
+      "html": "<blockquote class=\"ds-caption\">“Did that work? The button text changed but nothing else told me”</blockquote>",
+      "css": ".ds-caption { margin: 0; padding: 12px 16px; border: 2px solid var(--color-ink); background: var(--color-caption); color: var(--color-ink); font-size: 1.44rem; line-height: 1.35; }"
+    },
+    {
+      "name": "Severity Tag",
+      "kind": "chip",
+      "refersTo": "severity-critical",
+      "description": "Severity word on its safety colour.",
+      "html": "<span class=\"ds-sev ds-sev-critical\">Critical</span> <span class=\"ds-sev ds-sev-medium\">Medium</span>",
+      "css": ".ds-sev { display: inline-block; padding: 0 8px; border-radius: 3px; font-size: 0.875rem; font-weight: 700; } .ds-sev-critical { background: var(--color-critical); color: var(--color-paper); } .ds-sev-medium { background: var(--color-medium); color: var(--color-ink); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The run reads as a strip",
+    "overview": "Each step is a panel at one fixed scale, the persona's thought is its caption and the action is the small print. Paper and ink carry the shell; magenta marks only what is happening now.",
+    "keyCharacteristics": ["Ink top bar", "Fixed-scale step panels", "Thought captions in caption cyan", "Accent reserved for now", "Dense severity-sorted table"],
+    "rules": [{ "name": "One meaning for magenta", "body": "Magenta marks the primary action and the step on view; nothing else.", "section": "colors" }],
+    "dos": ["Do give the thought the most space in any step view."],
+    "donts": ["Don't pair a severity colour without its word."]
+  }
+}
